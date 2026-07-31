@@ -1,0 +1,40 @@
+# Runtime data and secrets
+/config.json
+/config.bootstrap-test.json
+/transfers.json
+/logs/
+.env
+.env.*
+!.env.example
+
+# Build and release artifacts
+/release/
+/139Pan-Manager
+/*.exe
+/*.7z
+*.test
+*.out
+coverage/
+coverage.*
+
+# Frontend dependencies and generated files
+/web/node_modules/
+/web/dist/
+/web/auto-imports.d.ts
+/web/components.d.ts
+pnpm-debug.log*
+
+# Editor and OS files
+/.idea/
+/.vscode/
+/.workbuddy/
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+*~
+
+# Temporary files
+*.tmp
+*.temp

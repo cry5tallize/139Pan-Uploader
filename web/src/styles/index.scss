@@ -1,0 +1,10 @@
+/**
+ * 全局样式入口。
+ * 顺序：主题变量 → 全局基础 → 命名过渡 → Element Plus 暗黑模式样式
+ */
+@use './theme.scss';
+@use './global.scss';
+@use './transitions.scss';
+
+/* Element Plus 暗黑模式：html.dark 触发其内置 dark 样式 */
+@use 'element-plus/theme-chalk/dark/css-vars.css';
