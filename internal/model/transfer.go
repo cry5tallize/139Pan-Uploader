@@ -55,6 +55,9 @@ type TransferFile struct {
 	Phase     string `json:"phase"`
 	Hashed    int64  `json:"hashed"`
 	HashSpeed int64  `json:"hashSpeed"`
+	// Status 为文件级状态：queued/hashing/uploading/completed/failed/cancelled。
+	// 旧持久化数据可能为空，前端应做兜底。
+	Status string `json:"status,omitempty"`
 }
 
 type TransferError struct {

@@ -45,6 +45,7 @@ type transferState struct {
 	ctx             context.Context
 	cancel          context.CancelFunc
 	rootIDs         []string
+	works           []*uploadWork
 	active          map[string]*uploadWork
 	finished        int
 	workers         int
@@ -65,6 +66,7 @@ type uploadWork struct {
 	windowBytes       int64
 	lastTransferredAt time.Time
 	phase             string
+	status            string
 	hashed            int64
 	hashSpeed         float64
 	hashWindowAt      time.Time
@@ -109,8 +111,8 @@ func newTransferService(config *ConfigService, local *LocalService, cloud transf
 			if _, exists := service.jobs[transfer.ID]; exists {
 				return nil, errors.New("transfer store contains duplicate task IDs")
 			}
-			transfer.CurrentFiles = []model.TransferFile{}
 			transfer.Speed = 0
+			transfer.HashSpeed = 0
 			transfer.Retryable = len(transfer.Sources) > 0 && transfer.Target.ID != "" && terminalTransfer(transfer.Status)
 			if transfer.QueueOrder <= 0 {
 				service.nextQueueOrder++
@@ -125,6 +127,11 @@ func newTransferService(config *ConfigService, local *LocalService, cloud transf
 				transfer.Status = model.TransferCancelled
 				transfer.UpdatedAt = now
 				transfer.Errors = append(transfer.Errors, model.TransferError{Message: "应用退出，未完成任务已取消"})
+				// 未完成任务不恢复文件清单，避免展示过期进度
+				transfer.CurrentFiles = []model.TransferFile{}
+			} else if transfer.CurrentFiles == nil {
+				// 终态任务保留持久化的完整文件清单；旧数据可能为 null，规范化为空数组
+				transfer.CurrentFiles = []model.TransferFile{}
 			}
 			service.jobs[transfer.ID] = &transferState{transfer: transfer, active: make(map[string]*uploadWork)}
 		}
@@ -565,7 +572,7 @@ func (s *TransferService) scanAndPrepare(state *transferState, request model.Cre
 			s.failPreparation(state, NewError(CodeUpstream, "无法解析文件的云端目标目录"))
 			return
 		}
-		works = append(works, &uploadWork{taskID: state.transfer.ID, file: file, parentID: parentID})
+		works = append(works, &uploadWork{taskID: state.transfer.ID, file: file, parentID: parentID, status: model.TransferQueued})
 		totalBytes += file.Size
 	}
 	s.mu.Lock()
@@ -574,6 +581,7 @@ func (s *TransferService) scanAndPrepare(state *transferState, request model.Cre
 		s.cancelPrepared(state)
 		return
 	}
+	state.works = works
 	state.transfer.TotalFiles = len(files)
 	state.transfer.TotalBytes = totalBytes
 	state.transfer.UpdatedAt = time.Now()
@@ -623,6 +631,8 @@ func (s *TransferService) dispatchLoop() {
 			s.running++
 			state.pending--
 			state.workers++
+			// 任务状态先置 uploading；对应文件的状态由 runWork 在哈希开始后
+			// 经 updateWorkPhase 从 queued 推进到 hashing，间隙内文件仍显示排队中
 			state.transfer.Status = model.TransferUploading
 			s.lastTask = work.taskID
 			state.active[work.file.Reference.RootID+":"+work.file.Reference.Path] = work
@@ -674,6 +684,7 @@ func (s *TransferService) runWork(state *transferState, work *uploadWork) {
 func (s *TransferService) updateWorkPhase(state *transferState, work *uploadWork, phase string) {
 	s.mu.Lock()
 	work.phase = phase
+	work.status = phase
 	if !state.pauseRequested {
 		state.transfer.Status = activeTransferStatus(state)
 	}
@@ -774,10 +785,14 @@ func (s *TransferService) finishWork(state *transferState, work *uploadWork, wor
 	s.running--
 	delete(state.active, work.file.Reference.RootID+":"+work.file.Reference.Path)
 	state.finished++
-	if workErr != nil && state.ctx.Err() == nil {
+	switch {
+	case state.ctx.Err() != nil:
+		work.status = model.TransferCancelled
+	case workErr != nil:
 		state.transfer.FailedFiles++
 		state.transfer.Errors = append(state.transfer.Errors, model.TransferError{Path: work.file.RelativeName, Message: publicErrorMessage(workErr)})
-	} else if workErr == nil {
+		work.status = model.TransferFailed
+	default:
 		state.transfer.CompletedFiles++
 		if work.progress < work.file.Size {
 			state.transfer.UploadedBytes += work.file.Size - work.progress
@@ -785,6 +800,7 @@ func (s *TransferService) finishWork(state *transferState, work *uploadWork, wor
 		if work.confirmed < work.file.Size {
 			state.transfer.ConfirmedBytes += work.file.Size - work.confirmed
 		}
+		work.status = model.TransferCompleted
 	}
 	state.transfer.UpdatedAt = time.Now()
 	s.refreshCurrentFilesLocked(state)
@@ -869,21 +885,29 @@ func (s *TransferService) stateWorkerDone(state *transferState) {
 }
 
 func (s *TransferService) refreshCurrentFilesLocked(state *transferState) {
-	state.transfer.CurrentFiles = state.transfer.CurrentFiles[:0]
 	state.transfer.Speed = 0
 	state.transfer.HashSpeed = 0
 	state.transfer.QueuedFiles = state.pending
 	state.transfer.ActiveFiles = len(state.active)
 	state.transfer.Retryable = len(state.transfer.Sources) > 0 && state.transfer.Target.ID != "" && terminalTransfer(state.transfer.Status)
 	state.transfer.ETASeconds = nil
+	if state.works == nil {
+		// 扫描尚未完成，或重启后恢复的终态任务（无 work 数据）：保留已持久化的文件清单
+		return
+	}
 	now := time.Now()
-	for _, work := range state.active {
+	files := make([]model.TransferFile, 0, len(state.works))
+	for _, work := range state.works {
 		speed := work.currentSpeed(now)
 		hashSpeed := work.currentHashSpeed(now)
 		state.transfer.Speed += speed
 		state.transfer.HashSpeed += hashSpeed
-		state.transfer.CurrentFiles = append(state.transfer.CurrentFiles, model.TransferFile{Name: work.file.RelativeName, Size: work.file.Size, Completed: work.progress, Confirmed: work.confirmed, Speed: speed, Phase: work.phase, Hashed: work.hashed, HashSpeed: hashSpeed})
+		files = append(files, model.TransferFile{
+			Name: work.file.RelativeName, Size: work.file.Size, Completed: work.progress, Confirmed: work.confirmed,
+			Speed: speed, Phase: work.phase, Hashed: work.hashed, HashSpeed: hashSpeed, Status: work.status,
+		})
 	}
+	state.transfer.CurrentFiles = files
 	if state.transfer.Speed > 0 && state.transfer.TotalBytes > state.transfer.ConfirmedBytes && !state.pauseRequested {
 		eta := (state.transfer.TotalBytes - state.transfer.ConfirmedBytes + state.transfer.Speed - 1) / state.transfer.Speed
 		state.transfer.ETASeconds = &eta
@@ -978,10 +1002,16 @@ func (s *TransferService) cancelLocked(state *transferState) {
 	for _, work := range s.pending {
 		if work.taskID != state.transfer.ID {
 			filtered = append(filtered, work)
+		} else {
+			// 排队中文件不会被 finishWork 处理，这里直接标记取消
+			work.status = model.TransferCancelled
 		}
 	}
 	s.pending = filtered
 	state.pending = 0
+	// 纯排队任务（无活跃 worker）取消后没有 finishWork 兜底，
+	// 必须在这里重建文件清单，否则文件状态停留在 queued/uploading 并被持久化
+	s.refreshCurrentFilesLocked(state)
 }
 
 func (s *TransferService) takeQuiescentRootsLocked(state *transferState) []string {

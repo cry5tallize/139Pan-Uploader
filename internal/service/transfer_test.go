@@ -77,10 +77,27 @@ func TestTransferServiceAppliesDynamicConcurrency(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if active.Speed <= 0 || len(active.CurrentFiles) != 1 || active.CurrentFiles[0].Speed <= 0 {
+	if active.Speed <= 0 || len(active.CurrentFiles) != 3 {
+		t.Fatalf("active transfer should expose all files: %#v", active)
+	}
+	var activeFile *model.TransferFile
+	queuedFiles := 0
+	for index := range active.CurrentFiles {
+		file := &active.CurrentFiles[index]
+		switch file.Status {
+		case model.TransferUploading, model.TransferHashing:
+			activeFile = file
+		case model.TransferQueued:
+			queuedFiles++
+		}
+	}
+	if activeFile == nil || activeFile.Speed <= 0 {
 		t.Fatalf("active transfer has no speed: %#v", active)
 	}
-	if active.UploadedBytes == 0 || active.ConfirmedBytes != 0 || active.CurrentFiles[0].Completed == 0 || active.CurrentFiles[0].Confirmed != 0 {
+	if queuedFiles != 2 {
+		t.Fatalf("queued files in list = %d, want 2: %#v", queuedFiles, active.CurrentFiles)
+	}
+	if active.UploadedBytes == 0 || active.ConfirmedBytes != 0 || activeFile.Completed == 0 || activeFile.Confirmed != 0 {
 		t.Fatalf("active transfer progress = %#v", active)
 	}
 	select {
@@ -120,6 +137,14 @@ func TestTransferServiceAppliesDynamicConcurrency(t *testing.T) {
 		if transfer.Status == model.TransferCompleted {
 			if transfer.CompletedFiles != 3 {
 				t.Fatalf("completed files = %d", transfer.CompletedFiles)
+			}
+			if len(transfer.CurrentFiles) != 3 {
+				t.Fatalf("completed transfer should keep full file list: %#v", transfer.CurrentFiles)
+			}
+			for _, file := range transfer.CurrentFiles {
+				if file.Status != model.TransferCompleted {
+					t.Fatalf("completed file status = %q", file.Status)
+				}
 			}
 			break
 		}
@@ -178,6 +203,93 @@ func TestPersistentTransferServiceCancelsInterruptedTasksOnLoad(t *testing.T) {
 	}
 	if len(loaded.Errors) != 1 || loaded.Errors[0].Message != "应用退出，未完成任务已取消" {
 		t.Fatalf("loaded errors = %#v", loaded.Errors)
+	}
+}
+
+func TestCancelMarksAllFilesCancelled(t *testing.T) {
+	t.Parallel()
+	directory := t.TempDir()
+	rootPath := filepath.Join(directory, "root")
+	if err := os.Mkdir(rootPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"one.txt", "two.txt", "three.txt"} {
+		if err := os.WriteFile(filepath.Join(rootPath, name), []byte(name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	config := newLocalTestConfig(t, directory, []model.LocalRoot{{ID: "root", Name: "Root", Path: rootPath, Mode: model.RootModeReadOnly}})
+	cloud := &blockingCloud{started: make(chan struct{}, 3), releaseAll: make(chan struct{})}
+	transfers := NewTransferService(config, NewLocalService(config), cloud, 1)
+	t.Cleanup(transfers.Close)
+
+	created, err := transfers.CreateUpload(model.CreateUploadRequest{
+		Sources: []model.LocalRef{{RootID: "root", Path: "one.txt"}, {RootID: "root", Path: "two.txt"}, {RootID: "root", Path: "three.txt"}},
+		Target:  model.CloudRef{ID: "/", IsDir: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitSignal(t, cloud.started)
+	time.Sleep(20 * time.Millisecond)
+	if err := transfers.Cancel(created.ID); err != nil {
+		t.Fatal(err)
+	}
+	// 排队文件的取消是同步的，活跃文件由 worker 异步收尾，轮询等待全部落定
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		cancelled, getErr := transfers.Get(created.ID)
+		if getErr != nil {
+			t.Fatal(getErr)
+		}
+		allCancelled := cancelled.Status == model.TransferCancelled && len(cancelled.CurrentFiles) == 3
+		for _, file := range cancelled.CurrentFiles {
+			if file.Status != model.TransferCancelled {
+				allCancelled = false
+			}
+		}
+		if allCancelled {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("cancel did not settle: %#v", cancelled)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestPersistentTransferServiceKeepsTerminalFileListOnLoad(t *testing.T) {
+	t.Parallel()
+	directory := t.TempDir()
+	storePath := filepath.Join(directory, "transfers.json")
+	store, err := newTransferStore(storePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Add(-time.Minute)
+	if err := store.save([]model.Transfer{{
+		ID: "done", Status: model.TransferCompleted, CreatedAt: now, UpdatedAt: now,
+		TotalFiles: 1, CompletedFiles: 1,
+		CurrentFiles: []model.TransferFile{{Name: "file.bin", Size: 10, Completed: 10, Confirmed: 10, Status: model.TransferCompleted}},
+		Errors:       []model.TransferError{},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	config := newLocalTestConfig(t, directory, []model.LocalRoot{})
+	transfers, err := NewPersistentTransferService(config, NewLocalService(config), &blockingCloud{}, 1, storePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(transfers.Close)
+	loaded, err := transfers.Get("done")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Status != model.TransferCompleted {
+		t.Fatalf("loaded transfer = %#v", loaded)
+	}
+	if len(loaded.CurrentFiles) != 1 || loaded.CurrentFiles[0].Name != "file.bin" || loaded.CurrentFiles[0].Status != model.TransferCompleted {
+		t.Fatalf("terminal file list lost after reload: %#v", loaded.CurrentFiles)
 	}
 }
 
@@ -354,8 +466,8 @@ func TestTransferMoveTopControlsNextTask(t *testing.T) {
 	}
 	second := create("two.txt")
 	third := create("three.txt")
-	waitTransferStatus(t, transfers, second.ID, model.TransferQueued)
-	waitTransferStatus(t, transfers, third.ID, model.TransferQueued)
+	waitTransferScanned(t, transfers, second.ID)
+	waitTransferScanned(t, transfers, third.ID)
 	if _, err := transfers.Move(third.ID, "top"); err != nil {
 		t.Fatal(err)
 	}
@@ -422,12 +534,46 @@ func waitTransferStatus(t *testing.T, transfers *TransferService, id, status str
 	}
 }
 
+// waitTransferScanned 等待任务完成扫描并入队。
+// 不能直接等 queued：任务创建时的初始状态就是 queued（扫描尚未开始），
+// 只有 TotalFiles 被设置（扫描完成，同一临界区内入队）才是可靠信号。
+func waitTransferScanned(t *testing.T, transfers *TransferService, id string) model.Transfer {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		transfer, err := transfers.Get(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if transfer.Status == model.TransferQueued && transfer.TotalFiles == 1 {
+			return transfer
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("transfer was not scanned and queued: %#v", transfer)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func storeItems(path string) ([]model.Transfer, error) {
 	store, err := newTransferStore(path)
 	if err != nil {
 		return nil, err
 	}
-	return store.load()
+	// 后端 persist 使用临时文件 + 原子替换写 transfers.json，
+	// Windows 上替换瞬间读可能撞上文件锁，短暂重试
+	var items []model.Transfer
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		items, err = store.load()
+		if err == nil {
+			return items, nil
+		}
+		if time.Now().After(deadline) {
+			return nil, err
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func waitSignal(t *testing.T, channel <-chan struct{}) {

@@ -223,6 +223,7 @@ function normalizeTask(task: UploadTask): UploadTask {
       hashed: file.hashed ?? 0,
       hashSpeed: file.hashSpeed ?? 0,
       confirmed: file.confirmed ?? 0,
+      status: file.status ?? '',
     })),
     errors: task.errors ?? [],
   };

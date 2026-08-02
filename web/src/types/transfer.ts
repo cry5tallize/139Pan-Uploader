@@ -18,7 +18,7 @@ export type TaskStatus =
   | 'failed'
   | 'cancelled';
 
-/** 当前上传中的文件。 */
+/** 任务文件清单中的一项（含排队/活跃/终态文件）。 */
 export interface CurrentFile {
   name: string;
   size: number;
@@ -28,6 +28,11 @@ export interface CurrentFile {
   phase: string;
   hashed: number;
   hashSpeed: number;
+  /**
+   * 文件级状态：queued / hashing / uploading / completed / failed / cancelled。
+   * 旧持久化数据可能缺失，使用时需兜底。
+   */
+  status?: string;
 }
 
 /** 单文件失败信息。 */

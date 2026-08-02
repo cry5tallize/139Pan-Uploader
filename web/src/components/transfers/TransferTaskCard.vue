@@ -24,10 +24,13 @@ import {
   formatPercent,
   formatRelative,
 } from '@/utils/format';
-import { taskStatusMeta } from '@/utils/task-status';
+import { taskStatusMeta, fileStatusMeta } from '@/utils/task-status';
 import { toastError, confirmAction } from '@/utils/ui';
 
 const props = defineProps<{ task: UploadTask }>();
+
+/** 展开详情时最多展示的文件行数，超出部分折叠提示。 */
+const FILE_DISPLAY_LIMIT = 200;
 
 const transfers = useTransfersStore();
 const expanded = ref(false);
@@ -42,9 +45,19 @@ const sentProgress = computed(() =>
 const createdAtRel = computed(() => formatRelative(props.task.createdAt));
 const updatedAtRel = computed(() => formatRelative(props.task.updatedAt));
 const currentFiles = computed(() => props.task.currentFiles ?? []);
+const shownFiles = computed(() =>
+  currentFiles.value.slice(0, FILE_DISPLAY_LIMIT).map((file) => ({
+    file,
+    meta: fileStatusMeta(file.status ?? ''),
+  })),
+);
 const hashProgress = computed(() => {
-  const total = currentFiles.value.reduce((sum, file) => sum + file.size, 0);
-  const hashed = currentFiles.value.reduce((sum, file) => sum + file.hashed, 0);
+  // 只按“校验中”的文件累计，避免被排队/已完成文件稀释
+  const hashing = currentFiles.value.filter(
+    (file) => file.status === 'hashing',
+  );
+  const total = hashing.reduce((sum, file) => sum + file.size, 0);
+  const hashed = hashing.reduce((sum, file) => sum + file.hashed, 0);
   return formatPercent(hashed, total);
 });
 const visibleProgress = computed(() =>
@@ -294,30 +307,49 @@ async function handleDelete() {
         class="details"
       >
         <div v-if="currentFiles.length" class="detail-section">
-          <div class="detail-title">当前上传</div>
-          <div v-for="(f, i) in currentFiles" :key="i" class="current-file">
-            <span class="current-name" :title="f.name">{{ f.name }}</span>
+          <div class="detail-title">文件清单 ({{ currentFiles.length }})</div>
+          <div v-for="(item, i) in shownFiles" :key="i" class="current-file">
+            <span class="current-name" :title="item.file.name">{{ item.file.name }}</span>
+            <span
+              class="file-status-tag"
+              :style="{
+                color: item.meta.color,
+                background: `color-mix(in srgb, ${item.meta.color} 12%, transparent)`,
+                borderColor: `color-mix(in srgb, ${item.meta.color} 30%, transparent)`,
+              }"
+              >{{ item.meta.label }}</span
+            >
             <div class="current-progress">
               <div class="current-progress-bar">
                 <div
                   class="current-progress-fill"
-                  :style="{ width: `${formatPercent(f.completed, f.size)}%` }"
+                  :style="{ width: `${formatPercent(item.file.completed, item.file.size)}%` }"
                 />
               </div>
               <span class="current-progress-text">
-                <template v-if="f.phase === 'hashing'">
-                  校验中 {{ formatBytes(f.hashed) }} /
-                  {{ formatBytes(f.size) }} ·
-                  {{ formatBytes(f.hashSpeed || 0) }}/s
+                <template v-if="item.file.status === 'queued'">等待中</template>
+                <template v-else-if="item.file.status === 'completed'">已完成</template>
+                <template v-else-if="item.file.status === 'failed'">上传失败</template>
+                <template v-else-if="item.file.status === 'cancelled'">已取消</template>
+                <template v-else-if="item.file.phase === 'hashing'">
+                  校验中 {{ formatBytes(item.file.hashed) }} /
+                  {{ formatBytes(item.file.size) }} ·
+                  {{ formatBytes(item.file.hashSpeed || 0) }}/s
                 </template>
                 <template v-else>
-                  已发送 {{ formatBytes(f.completed) }} /
-                  {{ formatBytes(f.size) }} · 已确认
-                  {{ formatBytes(f.confirmed || 0) }} ·
-                  {{ formatBytes(f.speed || 0) }}/s
+                  已发送 {{ formatBytes(item.file.completed) }} /
+                  {{ formatBytes(item.file.size) }} · 已确认
+                  {{ formatBytes(item.file.confirmed || 0) }} ·
+                  {{ formatBytes(item.file.speed || 0) }}/s
                 </template>
               </span>
             </div>
+          </div>
+          <div
+            v-if="currentFiles.length > FILE_DISPLAY_LIMIT"
+            class="error-more"
+          >
+            …还有 {{ currentFiles.length - FILE_DISPLAY_LIMIT }} 项未展示
           </div>
         </div>
         <div v-if="errors.length" class="detail-section">
@@ -625,8 +657,18 @@ async function handleDelete() {
   padding: 4px 0;
 }
 
+.file-status-tag {
+  flex: 0 0 auto;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid;
+  white-space: nowrap;
+}
+
 .current-name {
-  flex: 0 0 38%;
+  flex: 0 0 30%;
   font-size: 12px;
   color: var(--text-1);
   white-space: nowrap;
