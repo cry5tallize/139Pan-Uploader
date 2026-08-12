@@ -383,6 +383,37 @@ func TestMultipartUploadRefreshesExpiredPartURL(t *testing.T) {
 	}
 }
 
+func TestGetUploadURLsRetriesTransientFailures(t *testing.T) {
+	var attempts atomic.Int32
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.URL.Path != "/file/getUploadUrl" {
+			http.NotFound(writer, request)
+			return
+		}
+		if attempts.Add(1) < 2 {
+			writer.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		writeJSON(t, writer, map[string]any{"success": true, "data": map[string]any{
+			"partInfos": []map[string]any{{"partNumber": 1, "uploadUrl": server.URL + "/part/1"}},
+		}})
+	}))
+	defer server.Close()
+
+	client := newUploadTestClient(t, server.Client(), Hosts{Personal: server.URL})
+	URLs, err := client.getUploadURLs(context.Background(), PersonalNew, "file", "upload", "/file/getUploadUrl", []uploadPart{{PartNumber: 1, PartSize: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := attempts.Load(); got != 2 {
+		t.Fatalf("getUploadUrl attempts = %d, want 2", got)
+	}
+	if len(URLs) != 1 || URLs[0].UploadURL != server.URL+"/part/1" {
+		t.Fatalf("unexpected upload URLs: %+v", URLs)
+	}
+}
+
 func TestMultipartUploadStreamsOnlyInsideRoundTripper(t *testing.T) {
 	var inTransport atomic.Bool
 	source := &transportOnlyUploadSource{data: []byte("a"), inTransport: &inTransport}

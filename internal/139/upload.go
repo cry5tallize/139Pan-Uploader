@@ -3,6 +3,7 @@ package yun139
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/xml"
 	"errors"
@@ -396,16 +397,55 @@ func (c *Client) putUploadPart(ctx context.Context, request UploadRequest, part 
 }
 
 func (c *Client) getUploadURLs(ctx context.Context, space Space, fileID, uploadID, pathname string, parts []uploadPart) ([]uploadURLPart, error) {
-	c.debug("请求上传地址批次", "文件ID", fileID, "上传ID", uploadID, "分片数", len(parts))
-	body := map[string]any{
-		"fileId": fileID, "uploadId": uploadID, "partInfos": parts,
-		"commonAccountInfo": accountInfo{Account: c.account(), AccountType: 1},
+	var URLs []uploadURLPart
+	fields := []any{"文件ID", fileID, "上传ID", uploadID, "分片数", len(parts)}
+	operation := func() error {
+		c.debug("请求上传地址批次", "文件ID", fileID, "上传ID", uploadID, "分片数", len(parts))
+		body := map[string]any{
+			"fileId": fileID, "uploadId": uploadID, "partInfos": parts,
+			"commonAccountInfo": accountInfo{Account: c.account(), AccountType: 1},
+		}
+		var response uploadURLsResponse
+		if err := c.newUploadJSON(ctx, space, "get upload URLs", pathname, body, &response); err != nil {
+			return err
+		}
+		URLs = response.Data.PartInfos
+		return nil
 	}
-	var response uploadURLsResponse
-	if err := c.newUploadJSON(ctx, space, "get upload URLs", pathname, body, &response); err != nil {
-		return nil, err
+
+	for retries := 0; ; retries++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		err := operation()
+		if err == nil {
+			return URLs, nil
+		}
+		if retries >= 6 || !isRetryableUploadError(err) {
+			return nil, err
+		}
+		delay, randomErr := c.uploadURLRetryDelay()
+		if randomErr != nil {
+			return nil, fmt.Errorf("yun139: get upload URLs: generate retry delay: %w", randomErr)
+		}
+		retryFields := append([]any{"操作", "获取上传地址", "重试次数", retries + 1, "延迟毫秒", delay.Milliseconds()}, fields...)
+		c.warn("上传请求将在随机延迟后重试", append(retryFields, safeErrorFields(err)...)...)
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
 	}
-	return response.Data.PartInfos, nil
+}
+
+func (c *Client) uploadURLRetryDelay() (time.Duration, error) {
+	var random [8]byte
+	if err := c.readRandom(random[:]); err != nil {
+		return 0, err
+	}
+	return time.Duration(3000+binary.BigEndian.Uint64(random[:])%2001) * time.Millisecond, nil
 }
 
 func (c *Client) uploadLegacyPart(ctx context.Context, request UploadRequest, endpoint, taskID string, offset, length, completed int64) error {
