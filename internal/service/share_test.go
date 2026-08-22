@@ -43,6 +43,10 @@ func TestShareServiceCreatesAndUnlocksShare(t *testing.T) {
 	if created.Share.ObjectName != "资料文件夹" || created.Share.ObjectSize != 2048 {
 		t.Fatalf("share metadata = %#v", created.Share)
 	}
+	items, err := service.List()
+	if err != nil || len(items) != 1 || items[0].URL != created.URL {
+		t.Fatalf("stored share URL = %#v, err = %v", items, err)
+	}
 	if strings.Contains(created.URL, "secret") {
 		t.Fatal("share URL contains password")
 	}

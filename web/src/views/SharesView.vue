@@ -17,6 +17,7 @@ const expiresAt = ref('');
 const objectId = ref('');
 const objectIsDir = ref(false);
 const objectName = ref('');
+const objectSize = ref(0);
 const createdURL = ref('');
 const pickerVisible = ref(false);
 const pickerLoading = ref(false);
@@ -34,6 +35,7 @@ function openCreate() {
   expiresAt.value = '';
   objectId.value = '';
   objectName.value = '';
+  objectSize.value = 0;
   objectIsDir.value = false;
   createVisible.value = true;
 }
@@ -71,6 +73,7 @@ async function pickerBack() {
 function chooseObject(entry: CloudEntry) {
   objectId.value = entry.id;
   objectName.value = entry.name;
+  objectSize.value = entry.size;
   objectIsDir.value = entry.isDir;
   pickerVisible.value = false;
 }
@@ -84,6 +87,8 @@ async function submitCreate() {
     const result = await createShare({
       title: title.value.trim(),
       object: { id: objectId.value.trim(), isDir: objectIsDir.value },
+      objectName: objectName.value,
+      objectSize: objectSize.value,
       password: password.value || undefined,
       expiresAt: expiresAt.value ? new Date(expiresAt.value).toISOString() : undefined,
     });
@@ -167,7 +172,7 @@ async function rotate(item: ShareRecord) {
     <el-dialog v-model="pickerVisible" title="选择个人网盘内容" width="620px">
       <div class="picker-path"><el-button text :icon="ArrowLeft" :disabled="!pickerPath.length" @click="pickerBack">返回上级</el-button><span>{{ pickerPath.length ? pickerPath.map((item) => item.name).join(' / ') : '个人网盘根目录' }}</span></div>
       <div v-loading="pickerLoading" class="picker-list">
-        <button v-for="entry in pickerEntries" :key="entry.id" type="button" class="picker-entry" @dblclick="entry.isDir && enterPickerFolder(entry)" @click="!entry.isDir && chooseObject(entry)"><el-icon><Folder /></el-icon><span>{{ entry.name }}</span><small>{{ entry.isDir ? '文件夹' : formatBytes(entry.size) }}</small><el-button v-if="entry.isDir" text size="small" @click.stop="enterPickerFolder(entry)">进入</el-button><el-button v-else type="primary" link size="small" @click.stop="chooseObject(entry)">选择</el-button></button>
+        <button v-for="entry in pickerEntries" :key="entry.id" type="button" class="picker-entry" @dblclick="entry.isDir ? enterPickerFolder(entry) : chooseObject(entry)" @click="!entry.isDir && chooseObject(entry)"><el-icon><Folder /></el-icon><span>{{ entry.name }}</span><small>{{ entry.isDir ? '文件夹' : formatBytes(entry.size) }}</small><el-button v-if="entry.isDir" text size="small" @click.stop="enterPickerFolder(entry)">进入</el-button><el-button type="primary" link size="small" @click.stop="chooseObject(entry)">选择</el-button></button>
         <el-empty v-if="!pickerLoading && !pickerEntries.length" description="此目录为空" />
       </div>
     </el-dialog>
