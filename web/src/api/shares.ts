@@ -48,7 +48,8 @@ export const listPublicShareEntries = (
     params: { path, ticket },
   });
 
-export const publicShareContentURL = (token: string, path: string, ticket: string) => {
-  const params = new URLSearchParams({ path, ticket });
-  return `${publicPath(token)}/content?${params.toString()}`;
-};
+export const fetchPublicShareContent = (
+  token: string,
+  path: string,
+  ticket: string,
+) => get<{ url: string }>(`${publicPath(token)}/content`, { params: { path, ticket } });
