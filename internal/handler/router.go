@@ -45,6 +45,7 @@ func NewRouter(dependencies Dependencies) *gin.Engine {
 	api.POST("/public/shares/:token/unlock", handler.unlockPublicShare)
 	api.GET("/public/shares/:token/entries", handler.publicShareEntries)
 	api.GET("/public/shares/:token/content", handler.publicShareContent)
+	api.HEAD("/public/shares/:token/content", handler.publicShareContent)
 
 	ready := api.Group("")
 	ready.Use(handler.requireInitialized())
