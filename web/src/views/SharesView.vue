@@ -107,7 +107,11 @@ async function rotate(item: ShareRecord) {
         <el-table-column label="访问" width="80" prop="accessCount" />
         <el-table-column label="状态" width="100"><template #default="{ row }"><el-tag :type="row.enabled ? 'success' : 'info'">{{ row.enabled ? '启用' : '已禁用' }}</el-tag></template></el-table-column>
         <el-table-column label="操作" width="250" fixed="right"><template #default="{ row }"><el-button link :icon="Link" @click="toggle(rowShare(row))">{{ row.enabled ? '禁用' : '启用' }}</el-button><el-button link :icon="CopyDocument" @click="rotate(rowShare(row))">新链接</el-button><el-button link type="danger" :icon="Delete" @click="remove(rowShare(row))">删除</el-button></template></el-table-column>
-        <template #empty><el-empty description="还没有分享" /></template>
+        <template #empty>
+          <el-empty description="还没有分享">
+            <el-button type="primary" @click="openCreate">创建第一个分享</el-button>
+          </el-empty>
+        </template>
       </el-table>
     </section>
 

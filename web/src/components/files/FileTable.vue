@@ -28,6 +28,7 @@ import {
   Upload as IconUpload,
   Download as IconDownload,
   Refresh as IconRefresh,
+  Share as IconShare,
 } from '@element-plus/icons-vue';
 import type { FileRow } from './types';
 import type { SortDirection } from '@/types';
@@ -52,6 +53,8 @@ const props = withDefaults(
     showUpload?: boolean;
     /** 是否显示下载按钮（仅云端文件）。 */
     showDownload?: boolean;
+    /** 是否显示分享按钮和右键分享操作（仅云端）。 */
+    showShare?: boolean;
     /** 是否允许用户修改排序。 */
     sortable?: boolean;
     emptyHint?: string;
@@ -64,6 +67,7 @@ const props = withDefaults(
     writable: true,
     showUpload: false,
     showDownload: false,
+    showShare: false,
     sortable: true,
     emptyHint: '此目录为空',
   },
@@ -80,6 +84,7 @@ const emit = defineEmits<{
   upload: [rows: FileRow[]];
   download: [row: FileRow];
   play: [row: FileRow];
+  share: [row: FileRow];
 }>();
 
 // ===== 选择 =====
@@ -236,6 +241,9 @@ function menuAction(action: string) {
     case 'play':
       emit('play', row);
       break;
+    case 'share':
+      emit('share', row);
+      break;
   }
 }
 
@@ -349,6 +357,17 @@ onBeforeUnmount(() => {
         >
           <el-icon><IconUpload /></el-icon>
           <span>上传选中 ({{ selectedRows.length }})</span>
+        </el-button>
+        <el-button
+          v-if="showShare && rows.length"
+          size="small"
+          type="primary"
+          :disabled="selectedRows.length !== 1"
+          :title="selectedRows.length === 1 ? '分享选中的文件或文件夹' : '请选择一个文件或文件夹'"
+          @click="selectedRows.length === 1 && emit('share', selectedRows[0])"
+        >
+          <el-icon><IconShare /></el-icon>
+          <span>分享{{ selectedRows.length === 1 ? '' : '（选择一项）' }}</span>
         </el-button>
       </div>
       <div class="toolbar-right">
@@ -596,6 +615,15 @@ onBeforeUnmount(() => {
           @click="menuAction('download')"
         >
           下载
+        </button>
+        <button
+          v-if="menuRow && mode === 'cloud' && showShare"
+          type="button"
+          class="ctx-item is-primary"
+          role="menuitem"
+          @click="menuAction('share')"
+        >
+          分享
         </button>
         <button
           v-if="writable && menuRow?.writable"

@@ -6,7 +6,7 @@
 -->
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue';
-import { Plus, Refresh, Cloudy, DataLine, Share } from '@element-plus/icons-vue';
+import { Plus, Refresh, Cloudy, DataLine } from '@element-plus/icons-vue';
 import { useCloudStore } from '@/stores';
 import {
   listCloudEntries,
@@ -62,7 +62,6 @@ const writable = computed(
 );
 
 // 只要当前目录已经有文件列表，就展示分享入口；具体创建时再由后端校验云端状态。
-const shareReady = computed(() => entries.value.length > 0);
 
 const rows = computed<FileRow[]>(() =>
   entries.value.map((e) => ({
@@ -283,13 +282,8 @@ async function handleDownload(row: FileRow) {
   }
 }
 
-async function handleCreateShare() {
-  if (selectedKeys.value.length !== 1) {
-    toastError(new Error('请选择一个文件或文件夹'), '无法创建分享');
-    return;
-  }
-  const entry = entries.value.find((item) => item.id === selectedKeys.value[0]);
-  if (!entry) return;
+async function handleCreateShare(row: FileRow) {
+  const entry = row.raw as CloudEntry;
   try {
     const result = await createShare({
       title: entry.name,
@@ -407,16 +401,6 @@ const quotaPercent = computed(() => Math.round(cloud.usedPercent));
             @click="loadEntries(true)"
           />
         </el-tooltip>
-        <el-tooltip content="创建分享（选择一个对象）" placement="top">
-          <el-button
-            size="small"
-            :icon="Share"
-            type="primary"
-            :disabled="!shareReady || selectedKeys.length !== 1"
-            @click="handleCreateShare"
-            >分享</el-button
-          >
-        </el-tooltip>
       </div>
     </div>
 
@@ -431,6 +415,7 @@ const quotaPercent = computed(() => Math.round(cloud.usedPercent));
         :writable="writable"
         :sortable="false"
         :show-download="true"
+        :show-share="true"
         empty-hint="此目录为空"
         @open="openDir"
         @refresh="loadEntries(true, !entries.length)"
@@ -439,6 +424,7 @@ const quotaPercent = computed(() => Math.round(cloud.usedPercent));
         @delete="handleDelete"
         @download="handleDownload"
         @play="playVideo"
+        @share="handleCreateShare"
       />
     </div>
 
