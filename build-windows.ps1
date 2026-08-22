@@ -137,11 +137,18 @@ if (-not (Test-Path -LiteralPath $releaseDirectory)) {
     New-Item -ItemType Directory -Path $releaseDirectory | Out-Null
 }
 
+# 统一 Windows 发布文件名，避免用户继续启动目录中遗留的旧产物。
+$legacyWindowsOutput = Join-Path $releaseDirectory "139Pan-Manager-windows-amd64.exe"
+if (Test-Path -LiteralPath $legacyWindowsOutput) {
+    Write-Info "删除旧 Windows 产物：$legacyWindowsOutput"
+    Remove-Item -LiteralPath $legacyWindowsOutput -Force
+}
+
 $artifacts = @()
 Push-Location $root
 try {
     if ($Target -eq "Windows" -or $Target -eq "All") {
-        $artifacts += Build-GoTarget -GOOS "windows" -OutputName "139Pan-Manager-windows-amd64.exe" -DisplayName "Windows"
+        $artifacts += Build-GoTarget -GOOS "windows" -OutputName "139Pan-Manager.exe" -DisplayName "Windows"
     }
     if ($Target -eq "Linux" -or $Target -eq "All") {
         $artifacts += Build-GoTarget -GOOS "linux" -OutputName "139Pan-Manager-linux-amd64" -DisplayName "Linux"
