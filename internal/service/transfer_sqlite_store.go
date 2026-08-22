@@ -148,6 +148,11 @@ func (s *sqliteTransferStore) importLegacy() error {
 	if strings.TrimSpace(s.legacyPath) == "" {
 		return nil
 	}
+	if _, err := os.Stat(s.legacyPath); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return fmt.Errorf("inspect legacy transfer store: %w", err)
+	}
 	var marker string
 	err := s.database.SQL().QueryRow("SELECT name FROM storage_migrations WHERE name = ?", transferJSONImportMigration).Scan(&marker)
 	if err == nil {
@@ -157,9 +162,6 @@ func (s *sqliteTransferStore) importLegacy() error {
 		return fmt.Errorf("check transfer JSON migration: %w", err)
 	}
 	data, err := os.ReadFile(s.legacyPath)
-	if errors.Is(err, os.ErrNotExist) {
-		return s.markImported(0)
-	}
 	if err != nil {
 		return fmt.Errorf("read legacy transfer store: %w", err)
 	}
@@ -234,15 +236,6 @@ func copyFile(source, target string) error {
 		return err
 	}
 	succeeded = true
-	return nil
-}
-
-func (s *sqliteTransferStore) markImported(count int) error {
-	_, err := s.database.SQL().Exec("INSERT INTO storage_migrations(name, applied_at, source_path) VALUES(?, ?, ?)",
-		transferJSONImportMigration, time.Now().UTC().Format(time.RFC3339Nano), fmt.Sprintf("missing (%d)", count))
-	if err != nil {
-		return fmt.Errorf("record empty transfer JSON migration: %w", err)
-	}
 	return nil
 }
 
