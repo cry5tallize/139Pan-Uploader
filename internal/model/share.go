@@ -6,6 +6,7 @@ type Share struct {
 	ID           string     `json:"id"`
 	URL          string     `json:"url,omitempty"`
 	Token        string     `json:"-"`
+	Password     string     `json:"password,omitempty"`
 	Title        string     `json:"title"`
 	ObjectName   string     `json:"objectName"`
 	ObjectID     string     `json:"-"`

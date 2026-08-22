@@ -6,6 +6,7 @@ export interface ShareRecord {
   isDir: boolean;
   size: number;
   hasPassword: boolean;
+  password?: string;
   expiresAt?: string;
   enabled: boolean;
   accessCount: number;

@@ -2,13 +2,18 @@ package service
 
 import (
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
 	"errors"
+	"fmt"
+	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -30,13 +35,44 @@ type shareTicket struct {
 type ShareService struct {
 	db      *sql.DB
 	cloud   shareCloud
+	key     []byte
 	mu      sync.RWMutex
 	tickets map[string]shareTicket
 	now     func() time.Time
 }
 
 func NewShareService(database *Database, cloud shareCloud) *ShareService {
-	return &ShareService{db: database.SQL(), cloud: cloud, tickets: make(map[string]shareTicket), now: time.Now}
+	key, _ := randomBytes(32)
+	return NewShareServiceWithKey(database, cloud, key)
+}
+
+func NewShareServiceWithKey(database *Database, cloud shareCloud, key []byte) *ShareService {
+	return &ShareService{db: database.SQL(), cloud: cloud, key: append([]byte(nil), key...), tickets: make(map[string]shareTicket), now: time.Now}
+}
+
+// LoadShareKey 使用独立的 0600 文件保存分享密码加密密钥，避免明文密码进入数据库。
+func LoadShareKey(path string) ([]byte, error) {
+	key, err := os.ReadFile(path)
+	if err == nil {
+		if len(key) != 32 {
+			return nil, errors.New("share key has invalid length")
+		}
+		return key, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("read share key: %w", err)
+	}
+	key, err = randomBytes(32)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(path, key, 0o600); err != nil {
+		return nil, fmt.Errorf("write share key: %w", err)
+	}
+	return key, nil
 }
 
 func (s *ShareService) Create(request model.CreateShareRequest) (model.ShareView, error) {
@@ -67,6 +103,10 @@ func (s *ShareService) Create(request model.CreateShareRequest) (model.ShareView
 	if err != nil {
 		return model.ShareView{}, err
 	}
+	passwordCiphertext, err := encryptSharePassword(request.Password, s.key)
+	if err != nil {
+		return model.ShareView{}, err
+	}
 	now := s.now().UTC()
 	id, _, err := randomSecret(16)
 	if err != nil {
@@ -74,9 +114,9 @@ func (s *ShareService) Create(request model.CreateShareRequest) (model.ShareView
 	}
 	_, err = s.db.Exec(`INSERT INTO shares
 		(id, token_hash, title, object_id, object_name, object_is_dir, object_size,
-		 password_hash, expires_at, enabled, created_at, updated_at, token)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`, id, tokenHash, title, request.Object.ID,
-		objectName, request.Object.IsDir, objectSize, nullableBytes(passwordHash), nullableTime(expiresAt),
+		 password_hash, password_ciphertext, expires_at, enabled, created_at, updated_at, token)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`, id, tokenHash, title, request.Object.ID,
+		objectName, request.Object.IsDir, objectSize, nullableBytes(passwordHash), passwordCiphertext, nullableTime(expiresAt),
 		now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano), plainToken)
 	if err != nil {
 		return model.ShareView{}, WrapError(CodeUpstream, "保存分享失败", err)
@@ -108,7 +148,18 @@ func (s *ShareService) List() ([]model.Share, error) {
 		}
 		result = append(result, share)
 	}
-	return result, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	for index := range result {
+		if err := s.populatePassword(&result[index]); err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
 }
 
 func (s *ShareService) Update(id string, request model.UpdateShareRequest) (model.Share, error) {
@@ -140,10 +191,24 @@ func (s *ShareService) Update(id string, request model.UpdateShareRequest) (mode
 		}
 		passwordValue = nullableBytes(passwordHash)
 	}
+	passwordCiphertext := any(nil)
+	if request.Password == nil {
+		var storedCiphertext []byte
+		if err := s.db.QueryRow("SELECT password_ciphertext FROM shares WHERE id = ?", id).Scan(&storedCiphertext); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return model.Share{}, err
+		}
+		passwordCiphertext = nullableBytes(storedCiphertext)
+	} else {
+		ciphertext, cipherErr := encryptSharePassword(*request.Password, s.key)
+		if cipherErr != nil {
+			return model.Share{}, cipherErr
+		}
+		passwordCiphertext = ciphertext
+	}
 	now := s.now().UTC().Format(time.RFC3339Nano)
-	result, err := s.db.Exec(`UPDATE shares SET title = ?, password_hash = ?, expires_at = ?,
+	result, err := s.db.Exec(`UPDATE shares SET title = ?, password_hash = ?, password_ciphertext = ?, expires_at = ?,
 		enabled = COALESCE(?, enabled), updated_at = ? WHERE id = ?`, request.Title,
-		passwordValue, nullableTime(expiresAt), nullableBool(request.Enabled), now, id)
+		passwordValue, passwordCiphertext, nullableTime(expiresAt), nullableBool(request.Enabled), now, id)
 	if err != nil {
 		return model.Share{}, WrapError(CodeUpstream, "更新分享失败", err)
 	}
@@ -362,7 +427,14 @@ func (s *ShareService) getByID(id string) (model.Share, error) {
 	row := s.db.QueryRow(`SELECT id, token, title, object_name, object_id, object_is_dir, object_size,
 		password_hash, expires_at, enabled, access_count, last_access_at, created_at, updated_at
 		FROM shares WHERE id = ?`, id)
-	return scanShare(row)
+	share, err := scanShare(row)
+	if err != nil {
+		return model.Share{}, err
+	}
+	if err := s.populatePassword(&share); err != nil {
+		return model.Share{}, err
+	}
+	return share, nil
 }
 
 func (s *ShareService) getByToken(hash []byte) (model.Share, error) {
@@ -374,6 +446,25 @@ func (s *ShareService) getByToken(hash []byte) (model.Share, error) {
 		return model.Share{}, NewError(CodeNotFound, "分享不存在")
 	}
 	return share, err
+}
+
+func (s *ShareService) populatePassword(share *model.Share) error {
+	var ciphertext []byte
+	if err := s.db.QueryRow("SELECT password_ciphertext FROM shares WHERE id = ?", share.ID).Scan(&ciphertext); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		return WrapError(CodeUpstream, "读取分享密码失败", err)
+	}
+	if len(ciphertext) == 0 {
+		return nil
+	}
+	password, err := decryptSharePassword(ciphertext, s.key)
+	if err != nil {
+		return WrapError(CodeUpstream, "解密分享密码失败", err)
+	}
+	share.Password = password
+	return nil
 }
 
 type rowScanner interface{ Scan(...any) error }
@@ -416,6 +507,47 @@ func randomSecret(size int) (string, []byte, error) {
 	encoded := base64.RawURLEncoding.EncodeToString(secret)
 	hash := sha256.Sum256([]byte(encoded))
 	return encoded, hash[:], nil
+}
+
+func randomBytes(size int) ([]byte, error) {
+	value := make([]byte, size)
+	_, err := rand.Read(value)
+	return value, err
+}
+
+func encryptSharePassword(password string, key []byte) ([]byte, error) {
+	if password == "" {
+		return nil, nil
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	nonce, err := randomBytes(gcm.NonceSize())
+	if err != nil {
+		return nil, err
+	}
+	return append(nonce, gcm.Seal(nil, nonce, []byte(password), nil)...), nil
+}
+
+func decryptSharePassword(value, key []byte) (string, error) {
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return "", err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return "", err
+	}
+	if len(value) < gcm.NonceSize() {
+		return "", errors.New("encrypted share password is truncated")
+	}
+	plain, err := gcm.Open(nil, value[:gcm.NonceSize()], value[gcm.NonceSize():], nil)
+	return string(plain), err
 }
 
 func hashSharePassword(password string) ([]byte, error) {

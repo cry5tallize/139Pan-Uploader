@@ -65,7 +65,13 @@ func main() {
 		logger.Error("加载上传任务失败", "任务路径", transferPath, "错误", err)
 		os.Exit(1)
 	}
-	shareService := service.NewShareService(database, cloudService)
+	shareKeyPath := filepath.Join(filepath.Dir(configService.Path()), "share.key")
+	shareKey, err := service.LoadShareKey(shareKeyPath)
+	if err != nil {
+		logger.Error("加载分享密码密钥失败", "密钥路径", shareKeyPath, "错误", err)
+		os.Exit(1)
+	}
+	shareService := service.NewShareServiceWithKey(database, cloudService, shareKey)
 	settingsService.SetUploadLimitListener(transferService.SetLimit)
 
 	if configService.Initialized() {

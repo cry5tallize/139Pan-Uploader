@@ -19,6 +19,7 @@ const objectIsDir = ref(false);
 const objectName = ref('');
 const objectSize = ref(0);
 const createdURL = ref('');
+const visiblePasswords = ref<string[]>([]);
 const pickerVisible = ref(false);
 const pickerLoading = ref(false);
 const pickerEntries = ref<CloudEntry[]>([]);
@@ -117,6 +118,12 @@ function rowShare(row: unknown) {
   return row as ShareRecord;
 }
 
+function togglePassword(id: string) {
+  visiblePasswords.value = visiblePasswords.value.includes(id)
+    ? visiblePasswords.value.filter((item) => item !== id)
+    : [...visiblePasswords.value, id];
+}
+
 async function remove(item: ShareRecord) {
   if (!(await confirmAction(`确定删除“${item.title}”吗？旧链接会立即失效。`, '删除分享'))) return;
   try { await shares.remove(item.id); toastSuccess('分享已删除'); }
@@ -146,7 +153,7 @@ async function rotate(item: ShareRecord) {
       <el-table v-loading="shares.loading" :data="shares.items" row-key="id">
         <el-table-column label="内容" min-width="220"><template #default="{ row }"><strong>{{ row.title }}</strong><small>{{ row.objectName }}</small></template></el-table-column>
         <el-table-column label="类型" width="90"><template #default="{ row }">{{ row.isDir ? '文件夹' : '文件' }}</template></el-table-column>
-        <el-table-column label="保护" width="90"><template #default="{ row }">{{ row.hasPassword ? '密码' : '公开' }}</template></el-table-column>
+        <el-table-column label="访问密码" min-width="170"><template #default="{ row }"><span v-if="!row.hasPassword">无密码</span><div v-else class="password-cell"><code>{{ row.password ? (visiblePasswords.includes(row.id) ? row.password : '••••••••') : '历史密码不可恢复' }}</code><el-button v-if="row.password" link size="small" @click="togglePassword(row.id)">{{ visiblePasswords.includes(row.id) ? '隐藏' : '显示' }}</el-button></div></template></el-table-column>
         <el-table-column label="访问" width="80" prop="accessCount" />
         <el-table-column label="状态" width="100"><template #default="{ row }"><el-tag :type="row.enabled ? 'success' : 'info'">{{ row.enabled ? '启用' : '已禁用' }}</el-tag></template></el-table-column>
         <el-table-column label="操作" width="250" fixed="right"><template #default="{ row }"><el-button link :icon="Link" @click="toggle(rowShare(row))">{{ row.enabled ? '禁用' : '启用' }}</el-button><el-button link :icon="CopyDocument" @click="rotate(rowShare(row))">{{ row.url && !row.url.endsWith('/s/') ? '复制链接' : '生成并复制' }}</el-button><el-button link type="danger" :icon="Delete" @click="remove(rowShare(row))">删除</el-button></template></el-table-column>
@@ -190,6 +197,7 @@ async function rotate(item: ShareRecord) {
 .table-card { overflow: hidden; }
 .table-card :deep(.el-table) { background: transparent; }
 .table-card :deep(.el-table__row) { background: transparent; }
+.password-cell { display: flex; align-items: center; gap: 8px; } .password-cell code { min-width: 76px; color: var(--text-2); }
 .selected-object { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border: 1px solid var(--border-1); border-radius: 8px; color: var(--text-2); } .selected-object span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .picker-path { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; color: var(--text-2); } .picker-list { min-height: 240px; max-height: 420px; overflow: auto; border: 1px solid var(--border-1); border-radius: 8px; } .picker-entry { width: 100%; display: flex; align-items: center; gap: 10px; padding: 12px; border: 0; border-bottom: 1px solid var(--border-1); background: transparent; color: var(--text-1); text-align: left; cursor: pointer; } .picker-entry:hover { background: var(--surface-3); } .picker-entry span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .picker-entry small { color: var(--text-3); }
 @media (max-width: 680px) { .page-head { flex-direction: column; } .head-actions { justify-content: space-between; } }
