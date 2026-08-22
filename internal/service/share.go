@@ -69,10 +69,38 @@ func LoadShareKey(path string) ([]byte, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(path, key, 0o600); err != nil {
+	temporary, err := os.CreateTemp(filepath.Dir(path), ".share-key-*.tmp")
+	if err != nil {
+		return nil, fmt.Errorf("create share key temporary file: %w", err)
+	}
+	temporaryName := temporary.Name()
+	defer os.Remove(temporaryName)
+	if err := temporary.Chmod(0o600); err != nil {
+		_ = temporary.Close()
+		return nil, fmt.Errorf("set share key permissions: %w", err)
+	}
+	if _, err := temporary.Write(key); err != nil {
+		_ = temporary.Close()
 		return nil, fmt.Errorf("write share key: %w", err)
 	}
-	return key, nil
+	if err := temporary.Sync(); err != nil {
+		_ = temporary.Close()
+		return nil, fmt.Errorf("sync share key: %w", err)
+	}
+	if err := temporary.Close(); err != nil {
+		return nil, fmt.Errorf("close share key: %w", err)
+	}
+	if err := replaceFile(temporaryName, path); err != nil {
+		return nil, fmt.Errorf("persist share key: %w", err)
+	}
+	persisted, err := os.ReadFile(path)
+	if err != nil || len(persisted) != len(key) {
+		if err == nil {
+			err = errors.New("persisted share key has invalid length")
+		}
+		return nil, fmt.Errorf("verify share key: %w", err)
+	}
+	return persisted, nil
 }
 
 func (s *ShareService) Create(request model.CreateShareRequest) (model.ShareView, error) {
