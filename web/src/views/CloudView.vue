@@ -61,6 +61,10 @@ const writable = computed(
   () => cloud.connected === true && locationReady.value,
 );
 
+// 分享只需要云端列表已经成功加载，不要求连接状态接口先返回 true。
+// 这样用户在设置页刚连接 139 后，不会因为旧的 connected 状态阻塞入口。
+const shareReady = computed(() => locationReady.value);
+
 const rows = computed<FileRow[]>(() =>
   entries.value.map((e) => ({
     key: e.id,
@@ -408,9 +412,11 @@ const quotaPercent = computed(() => Math.round(cloud.usedPercent));
           <el-button
             size="small"
             :icon="Share"
-            :disabled="!writable || selectedKeys.length !== 1"
+            type="primary"
+            :disabled="!shareReady || selectedKeys.length !== 1"
             @click="handleCreateShare"
-          />
+            >分享</el-button
+          >
         </el-tooltip>
       </div>
     </div>
