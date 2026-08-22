@@ -248,6 +248,15 @@ func (s *ShareService) ListPublicEntries(token, ticket, requestedPath string) (m
 	if err != nil {
 		return model.PublicShareList{}, err
 	}
+	if !share.ObjectIsDir {
+		if cleaned != "" {
+			return model.PublicShareList{}, NewError(CodeNotFound, "分享对象不存在")
+		}
+		return model.PublicShareList{
+			Share: publicShare(share),
+			Items: []model.PublicShareEntry{{ID: share.ObjectID, Name: share.ObjectName, Size: share.ObjectSize, Path: share.ObjectName}},
+		}, nil
+	}
 	parentID := share.ObjectID
 	if cleaned != "" {
 		resolved, resolveErr := s.resolvePath(share, cleaned)

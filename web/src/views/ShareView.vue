@@ -42,6 +42,10 @@ async function loadEntries(path: string) {
   finally { loading.value = false; }
 }
 
+function isSingleFile() {
+  return !!share.value && !share.value.isDir;
+}
+
 function open(entry: PublicShareEntry) { if (entry.isDir) void loadEntries(entry.path); else void download(entry); }
 async function download(entry: PublicShareEntry) {
   window.open(publicShareContentURL(token.value, entry.path, ticket.value), '_blank', 'noopener');
@@ -58,8 +62,9 @@ function back() { const parts = currentPath.value.split('/').filter(Boolean); pa
       <div v-if="locked" class="unlock"><el-icon :size="28"><Lock /></el-icon><h2>此分享需要密码</h2><el-input v-model="password" type="password" show-password placeholder="输入访问密码" @keyup.enter="unlock"><template #append><el-button @click="unlock">进入</el-button></template></el-input></div>
       <template v-else>
         <div class="path-bar"><el-button v-if="currentPath" text :icon="ArrowLeft" @click="back">返回上级</el-button><span>{{ currentPath || '根目录' }}</span></div>
+        <div v-if="isSingleFile() && share" class="single-file"><el-icon :size="32"><Download /></el-icon><div><strong>{{ share.objectName }}</strong><span>{{ formatBytes(share.size) }}</span></div><el-button type="primary" :icon="Download" @click="download({ id: '', name: share.objectName, path: '', size: share.size, isDir: false })">下载文件</el-button></div>
         <div v-if="error" class="inline-error">{{ error }}</div>
-        <div v-loading="loading" class="entry-list">
+        <div v-if="!isSingleFile()" v-loading="loading" class="entry-list">
           <button v-for="entry in entries" :key="entry.path" class="entry" type="button" @click="open(entry)"><el-icon class="entry-icon"><Folder v-if="entry.isDir" /><Picture v-else-if="/\.(jpg|jpeg|png|gif|webp)$/i.test(entry.name)" /><VideoPlay v-else /></el-icon><span class="entry-name">{{ entry.name }}</span><span class="entry-size">{{ entry.isDir ? '文件夹' : formatBytes(entry.size) }}</span><el-icon v-if="!entry.isDir" class="download"><Download /></el-icon></button>
           <el-empty v-if="!loading && !entries.length" description="此目录为空" />
         </div>
@@ -77,6 +82,7 @@ function back() { const parts = currentPath.value.split('/').filter(Boolean); pa
 .eyebrow { color: var(--brand-1); font-size: 11px; letter-spacing: .12em; } h1 { margin: 5px 0; font-size: 24px; } p { color: var(--text-3); margin: 0; }
 .unlock { max-width: 360px; margin: 48px auto 24px; text-align: center; } .unlock h2 { font-size: 18px; margin: 14px 0; }
 .path-bar { display: flex; align-items: center; gap: 10px; padding: 16px 0; color: var(--text-2); }
+.single-file { display: flex; align-items: center; gap: 14px; padding: 24px 0; color: var(--brand-1); } .single-file div { display: grid; gap: 4px; flex: 1; } .single-file span { color: var(--text-3); font-size: 13px; }
 .entry-list { min-height: 120px; } .entry { width: 100%; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto 24px; align-items: center; gap: 10px; padding: 13px 8px; border: 0; border-bottom: 1px solid var(--border-1); background: transparent; color: var(--text-1); text-align: left; cursor: pointer; } .entry:hover { background: var(--surface-3); } .entry-icon { color: var(--brand-1); } .entry-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .entry-size { color: var(--text-3); font-size: 13px; } .download { color: var(--text-3); } .inline-error { color: var(--danger-1); padding: 8px 0; } footer { margin-top: 18px; color: var(--text-3); font-size: 12px; }
 @media (max-width: 560px) { .share-panel { padding: 20px 14px; } .entry { grid-template-columns: 24px minmax(0, 1fr) 24px; } .entry-size { display: none; } }
 </style>
