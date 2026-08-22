@@ -6,7 +6,7 @@
 -->
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue';
-import { Plus, Refresh, Cloudy, DataLine } from '@element-plus/icons-vue';
+import { Plus, Refresh, Cloudy, DataLine, Share } from '@element-plus/icons-vue';
 import { useCloudStore } from '@/stores';
 import {
   listCloudEntries,
@@ -17,6 +17,7 @@ import {
   deleteCloudEntries,
   fetchCloudDownloadUrl,
 } from '@/api/cloud';
+import { createShare } from '@/api/shares';
 import type { CloudEntry, CloudEntryListResponse } from '@/types';
 import { formatBytes } from '@/utils/format';
 import {
@@ -279,6 +280,26 @@ async function handleDownload(row: FileRow) {
   }
 }
 
+async function handleCreateShare() {
+  if (selectedKeys.value.length !== 1) {
+    toastError(new Error('请选择一个文件或文件夹'), '无法创建分享');
+    return;
+  }
+  const entry = entries.value.find((item) => item.id === selectedKeys.value[0]);
+  if (!entry) return;
+  try {
+    const result = await createShare({
+      title: entry.name,
+      object: cloudRef(entry.id, entry.isDir),
+    });
+    await navigator.clipboard.writeText(`${window.location.origin}${result.url}`);
+    toastSuccess('分享已创建，链接已复制；可在分享管理中设置密码和有效期');
+    selectedKeys.value = [];
+  } catch (error) {
+    toastError(error, '创建分享失败');
+  }
+}
+
 async function handleReconnect() {
   try {
     await cloud.refresh();
@@ -381,6 +402,14 @@ const quotaPercent = computed(() => Math.round(cloud.usedPercent));
             :icon="Refresh"
             :loading="loading"
             @click="loadEntries(true)"
+          />
+        </el-tooltip>
+        <el-tooltip content="创建分享（选择一个对象）" placement="top">
+          <el-button
+            size="small"
+            :icon="Share"
+            :disabled="!writable || selectedKeys.length !== 1"
+            @click="handleCreateShare"
           />
         </el-tooltip>
       </div>
