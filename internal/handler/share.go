@@ -102,7 +102,7 @@ func (h *Handler) publicShareContent(c *gin.Context) {
 		return
 	}
 	parsed, err := url.Parse(temporaryURL)
-	if err != nil || parsed.Scheme != "https" || !strings.HasSuffix(strings.ToLower(parsed.Hostname()), ".139.com") {
+	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil {
 		c.JSON(http.StatusBadGateway, errorResponse("UPSTREAM_ERROR", "139 下载地址无效"))
 		return
 	}

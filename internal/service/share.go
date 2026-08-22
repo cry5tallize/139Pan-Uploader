@@ -74,10 +74,10 @@ func (s *ShareService) Create(request model.CreateShareRequest) (model.ShareView
 	}
 	_, err = s.db.Exec(`INSERT INTO shares
 		(id, token_hash, title, object_id, object_name, object_is_dir, object_size,
-		 password_hash, expires_at, enabled, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`, id, tokenHash, title, request.Object.ID,
+		 password_hash, expires_at, enabled, created_at, updated_at, token)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`, id, tokenHash, title, request.Object.ID,
 		objectName, request.Object.IsDir, objectSize, nullableBytes(passwordHash), nullableTime(expiresAt),
-		now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))
+		now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano), plainToken)
 	if err != nil {
 		return model.ShareView{}, WrapError(CodeUpstream, "保存分享失败", err)
 	}
@@ -89,7 +89,7 @@ func (s *ShareService) Create(request model.CreateShareRequest) (model.ShareView
 }
 
 func (s *ShareService) List() ([]model.Share, error) {
-	rows, err := s.db.Query(`SELECT id, title, object_name, object_id, object_is_dir, object_size,
+	rows, err := s.db.Query(`SELECT id, token, title, object_name, object_id, object_is_dir, object_size,
 		password_hash, expires_at, enabled, access_count, last_access_at, created_at, updated_at
 		FROM shares ORDER BY created_at DESC`)
 	if err != nil {
@@ -101,6 +101,10 @@ func (s *ShareService) List() ([]model.Share, error) {
 		share, err := scanShare(rows)
 		if err != nil {
 			return nil, err
+		}
+		share.URL = ""
+		if share.Token != "" {
+			share.URL = "/s/" + share.Token
 		}
 		result = append(result, share)
 	}
@@ -165,7 +169,7 @@ func (s *ShareService) RotateToken(id string) (model.ShareView, error) {
 	if err != nil {
 		return model.ShareView{}, err
 	}
-	result, err := s.db.Exec("UPDATE shares SET token_hash = ?, updated_at = ? WHERE id = ?", tokenHash, s.now().UTC().Format(time.RFC3339Nano), id)
+	result, err := s.db.Exec("UPDATE shares SET token_hash = ?, token = ?, updated_at = ? WHERE id = ?", tokenHash, plainToken, s.now().UTC().Format(time.RFC3339Nano), id)
 	if err != nil {
 		return model.ShareView{}, WrapError(CodeUpstream, "更新分享链接失败", err)
 	}
@@ -355,14 +359,14 @@ func joinSharePath(parent, name string) string {
 }
 
 func (s *ShareService) getByID(id string) (model.Share, error) {
-	row := s.db.QueryRow(`SELECT id, title, object_name, object_id, object_is_dir, object_size,
+	row := s.db.QueryRow(`SELECT id, token, title, object_name, object_id, object_is_dir, object_size,
 		password_hash, expires_at, enabled, access_count, last_access_at, created_at, updated_at
 		FROM shares WHERE id = ?`, id)
 	return scanShare(row)
 }
 
 func (s *ShareService) getByToken(hash []byte) (model.Share, error) {
-	row := s.db.QueryRow(`SELECT id, title, object_name, object_id, object_is_dir, object_size,
+	row := s.db.QueryRow(`SELECT id, token, title, object_name, object_id, object_is_dir, object_size,
 		password_hash, expires_at, enabled, access_count, last_access_at, created_at, updated_at
 		FROM shares WHERE token_hash = ?`, hash)
 	share, err := scanShare(row)
@@ -378,7 +382,7 @@ func scanShare(row rowScanner) (model.Share, error) {
 	var share model.Share
 	var passwordHash []byte
 	var expiresAt, lastAccessAt, createdAt, updatedAt sql.NullString
-	if err := row.Scan(&share.ID, &share.Title, &share.ObjectName, &share.ObjectID, &share.ObjectIsDir,
+	if err := row.Scan(&share.ID, &share.Token, &share.Title, &share.ObjectName, &share.ObjectID, &share.ObjectIsDir,
 		&share.ObjectSize, &passwordHash, &expiresAt, &share.Enabled, &share.AccessCount,
 		&lastAccessAt, &createdAt, &updatedAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {

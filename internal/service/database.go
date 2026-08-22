@@ -14,7 +14,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const latestDatabaseVersion = 1
+const latestDatabaseVersion = 2
 
 // Database 是应用内唯一的 SQLite 连接入口。
 // SQLite 在本项目中是单进程数据库，因此写连接池固定为一个连接，
@@ -189,6 +189,9 @@ var databaseMigrations = map[int][]string{
 		)`,
 		`CREATE INDEX shares_enabled_expires_idx ON shares(enabled, expires_at)`,
 		`CREATE INDEX shares_created_idx ON shares(created_at DESC)`,
+	},
+	2: {
+		`ALTER TABLE shares ADD COLUMN token TEXT NOT NULL DEFAULT ''`,
 	},
 }
 

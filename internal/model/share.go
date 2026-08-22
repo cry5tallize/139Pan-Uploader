@@ -4,6 +4,8 @@ import "time"
 
 type Share struct {
 	ID           string     `json:"id"`
+	URL          string     `json:"url,omitempty"`
+	Token        string     `json:"-"`
 	Title        string     `json:"title"`
 	ObjectName   string     `json:"objectName"`
 	ObjectID     string     `json:"-"`

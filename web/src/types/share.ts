@@ -1,5 +1,6 @@
 export interface ShareRecord {
   id: string;
+  url?: string;
   title: string;
   objectName: string;
   isDir: boolean;
