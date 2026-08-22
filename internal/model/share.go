@@ -19,10 +19,12 @@ type Share struct {
 }
 
 type CreateShareRequest struct {
-	Title     string   `json:"title" binding:"required"`
-	Object    CloudRef `json:"object" binding:"required"`
-	Password  string   `json:"password"`
-	ExpiresAt *string  `json:"expiresAt"`
+	Title      string   `json:"title" binding:"required"`
+	Object     CloudRef `json:"object" binding:"required"`
+	ObjectName string   `json:"objectName"`
+	ObjectSize int64    `json:"objectSize"`
+	Password   string   `json:"password"`
+	ExpiresAt  *string  `json:"expiresAt"`
 }
 
 type UpdateShareRequest struct {

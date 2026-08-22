@@ -51,12 +51,13 @@ func (s *ShareService) Create(request model.CreateShareRequest) (model.ShareView
 	if err != nil {
 		return model.ShareView{}, err
 	}
-	objectName := request.Object.ID
-	objectSize := int64(0)
-	// 云端详情接口当前按父目录查询，无法从任意 ID反查名称时使用用户标题，
-	// 公开访问仍会在解析分享根路径时以 139 返回的对象为准。
-	if objectName == request.Object.ID {
+	objectName := strings.TrimSpace(request.ObjectName)
+	if objectName == "" {
 		objectName = title
+	}
+	objectSize := request.ObjectSize
+	if objectSize < 0 {
+		return model.ShareView{}, NewError(CodeInvalid, "分享对象大小无效")
 	}
 	plainToken, tokenHash, err := randomSecret(32)
 	if err != nil {

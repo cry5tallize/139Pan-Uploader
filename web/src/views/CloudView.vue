@@ -288,6 +288,8 @@ async function handleCreateShare(row: FileRow) {
     const result = await createShare({
       title: entry.name,
       object: cloudRef(entry.id, entry.isDir),
+      objectName: entry.name,
+      objectSize: entry.size,
     });
     await navigator.clipboard.writeText(`${window.location.origin}${result.url}`);
     toastSuccess('分享已创建，链接已复制；可在分享管理中设置密码和有效期');

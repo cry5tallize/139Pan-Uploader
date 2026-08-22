@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -107,36 +106,9 @@ func (h *Handler) publicShareContent(c *gin.Context) {
 		c.JSON(http.StatusBadGateway, errorResponse("UPSTREAM_ERROR", "139 下载地址无效"))
 		return
 	}
-	request, err := http.NewRequestWithContext(c.Request.Context(), c.Request.Method, parsed.String(), nil)
-	if err != nil {
-		c.JSON(http.StatusBadGateway, errorResponse("UPSTREAM_ERROR", "创建下载请求失败"))
-		return
-	}
-	if value := c.GetHeader("Range"); value != "" {
-		request.Header.Set("Range", value)
-	}
-	client := &http.Client{CheckRedirect: func(next *http.Request, _ []*http.Request) error {
-		host := strings.ToLower(next.URL.Hostname())
-		if next.URL.Scheme != "https" || !strings.HasSuffix(host, ".139.com") {
-			return http.ErrUseLastResponse
-		}
-		return nil
-	}}
-	response, err := client.Do(request)
-	if err != nil {
-		c.JSON(http.StatusBadGateway, errorResponse("UPSTREAM_ERROR", "读取分享内容失败"))
-		return
-	}
-	defer response.Body.Close()
-	for _, header := range []string{"Accept-Ranges", "Content-Range", "Content-Length", "Content-Type", "ETag", "Last-Modified"} {
-		if value := response.Header.Get(header); value != "" {
-			c.Header(header, value)
-		}
-	}
-	c.Status(response.StatusCode)
-	if c.Request.Method != http.MethodHead {
-		_, _ = io.Copy(c.Writer, response.Body)
-	}
+	// 应用只负责鉴权和获取一次性地址，文件内容由浏览器直接从 139 下载。
+	// 这里不代理响应体，避免应用成为大文件带宽中转站。
+	c.JSON(http.StatusOK, gin.H{"url": parsed.String()})
 }
 
 func shareToken(c *gin.Context) string { return strings.TrimSpace(c.Param("token")) }
