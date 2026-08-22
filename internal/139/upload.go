@@ -421,7 +421,7 @@ func (c *Client) getUploadURLs(ctx context.Context, space Space, fileID, uploadI
 		if err == nil {
 			return URLs, nil
 		}
-		if retries >= 6 || !isRetryableUploadError(err) {
+		if retries >= 9 || !isRetryableUploadError(err) {
 			return nil, err
 		}
 		delay, randomErr := c.uploadURLRetryDelay()
