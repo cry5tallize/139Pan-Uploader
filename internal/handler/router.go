@@ -17,6 +17,7 @@ type Dependencies struct {
 	Local     *service.LocalService
 	Cloud     *service.CloudService
 	Transfers *service.TransferService
+	Shares    *service.ShareService
 	Logger    *slog.Logger
 }
 
@@ -40,6 +41,10 @@ func NewRouter(dependencies Dependencies) *gin.Engine {
 	api.POST("/bootstrap", handler.bootstrap)
 	api.GET("/filesystem/volumes", handler.volumes)
 	api.GET("/filesystem/directories", handler.directories)
+	api.GET("/public/shares/:token", handler.publicShareInfo)
+	api.POST("/public/shares/:token/unlock", handler.unlockPublicShare)
+	api.GET("/public/shares/:token/entries", handler.publicShareEntries)
+	api.GET("/public/shares/:token/content", handler.publicShareContent)
 
 	ready := api.Group("")
 	ready.Use(handler.requireInitialized())
@@ -50,6 +55,11 @@ func NewRouter(dependencies Dependencies) *gin.Engine {
 	ready.POST("/settings/local-roots", handler.addLocalRoot)
 	ready.PATCH("/settings/local-roots/:id", handler.updateLocalRoot)
 	ready.DELETE("/settings/local-roots/:id", handler.removeLocalRoot)
+	ready.GET("/shares", handler.listShares)
+	ready.POST("/shares", handler.createShare)
+	ready.PATCH("/shares/:id", handler.updateShare)
+	ready.DELETE("/shares/:id", handler.deleteShare)
+	ready.POST("/shares/:id/rotate-token", handler.rotateShareToken)
 
 	ready.GET("/local/entries", handler.localEntries)
 	ready.GET("/local/content", handler.localContent)

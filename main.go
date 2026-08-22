@@ -65,6 +65,7 @@ func main() {
 		logger.Error("加载上传任务失败", "任务路径", transferPath, "错误", err)
 		os.Exit(1)
 	}
+	shareService := service.NewShareService(database, cloudService)
 	settingsService.SetUploadLimitListener(transferService.SetLimit)
 
 	if configService.Initialized() {
@@ -77,7 +78,7 @@ func main() {
 
 	router := handler.NewRouter(handler.Dependencies{
 		Config: configService, Settings: settingsService, Local: localService,
-		Cloud: cloudService, Transfers: transferService, Logger: logger,
+		Cloud: cloudService, Transfers: transferService, Shares: shareService, Logger: logger,
 	})
 	mountEmbeddedWeb(router, embeddedWebHandler())
 	serverContext, stopServer := context.WithCancel(context.Background())
