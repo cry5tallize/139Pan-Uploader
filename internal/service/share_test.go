@@ -33,12 +33,15 @@ func TestShareServiceCreatesAndUnlocksShare(t *testing.T) {
 		"folder": {{ID: "child", Name: "child.txt", Size: 5}},
 	}}
 	service := NewShareService(database, cloud)
-	created, err := service.Create(model.CreateShareRequest{Title: "资料", Object: model.CloudRef{ID: "folder", IsDir: true}, Password: "secret"})
+	created, err := service.Create(model.CreateShareRequest{Title: "资料", Object: model.CloudRef{ID: "folder", IsDir: true}, ObjectName: "资料文件夹", ObjectSize: 2048, Password: "secret"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if created.URL == "" || !created.Share.HasPassword {
 		t.Fatalf("created share = %#v", created)
+	}
+	if created.Share.ObjectName != "资料文件夹" || created.Share.ObjectSize != 2048 {
+		t.Fatalf("share metadata = %#v", created.Share)
 	}
 	if strings.Contains(created.URL, "secret") {
 		t.Fatal("share URL contains password")
