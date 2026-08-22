@@ -61,9 +61,8 @@ const writable = computed(
   () => cloud.connected === true && locationReady.value,
 );
 
-// 分享只需要云端列表已经成功加载，不要求连接状态接口先返回 true。
-// 这样用户在设置页刚连接 139 后，不会因为旧的 connected 状态阻塞入口。
-const shareReady = computed(() => locationReady.value);
+// 只要当前目录已经有文件列表，就展示分享入口；具体创建时再由后端校验云端状态。
+const shareReady = computed(() => entries.value.length > 0);
 
 const rows = computed<FileRow[]>(() =>
   entries.value.map((e) => ({
