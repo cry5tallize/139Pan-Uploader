@@ -16,6 +16,12 @@ import { useBootstrapStore } from '@/stores/bootstrap';
 
 const routes: RouteRecordRaw[] = [
   {
+    path: '/s/:token',
+    name: 'public-share',
+    component: () => import('@/views/ShareView.vue'),
+    meta: { public: true, title: '文件分享' },
+  },
+  {
     path: '/setup',
     name: 'setup',
     component: () => import('@/views/SetupView.vue'),
@@ -54,6 +60,12 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/SettingsView.vue'),
         meta: { title: '设置', icon: 'Setting' },
       },
+      {
+        path: 'shares',
+        name: 'shares',
+        component: () => import('@/views/SharesView.vue'),
+        meta: { title: '分享管理', icon: 'Share' },
+      },
     ],
   },
   {
@@ -86,6 +98,11 @@ router.beforeEach(async (to) => {
   }
 
   const initialized = bootstrap.initialized;
+
+  // 公开分享页不依赖管理端初始化向导，必须允许访客直接访问。
+  if (to.meta?.public && to.name === 'public-share') {
+    return true;
+  }
 
   // 未初始化：除 /setup 外全部跳转
   if (!initialized) {

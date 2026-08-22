@@ -1,0 +1,52 @@
+export interface ShareRecord {
+  id: string;
+  title: string;
+  objectName: string;
+  isDir: boolean;
+  size: number;
+  hasPassword: boolean;
+  expiresAt?: string;
+  enabled: boolean;
+  accessCount: number;
+  lastAccessAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ShareListResponse {
+  items: ShareRecord[];
+}
+
+export interface ShareCreateResponse {
+  share: ShareRecord;
+  url: string;
+}
+
+export interface PublicShare {
+  title: string;
+  objectName: string;
+  isDir: boolean;
+  size: number;
+  hasPassword: boolean;
+  expiresAt?: string;
+}
+
+export interface PublicShareEntry {
+  id: string;
+  name: string;
+  path: string;
+  size: number;
+  isDir: boolean;
+  updatedAt?: string;
+}
+
+export interface PublicShareListResponse {
+  share: PublicShare;
+  path: string;
+  items: PublicShareEntry[];
+}
+
+export interface ShareUnlockResponse {
+  ticket: string;
+  expiresAt: string;
+}

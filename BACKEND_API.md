@@ -428,6 +428,47 @@ GET    /api/v1/cloud/download?id={fileId}
 { "url": "https://temporary-download-url" }
 ```
 
+## 应用分享
+
+分享记录保存在配置文件同目录的 `app.db` SQLite 数据库中，SQLite 驱动为 `modernc.org/sqlite`。配置仍保存在 `config.json`；旧版本的 `transfers.json` 会在首次启动时导入 SQLite，并保留 `.pre-sqlite.bak` 与 `.migrated` 文件。
+
+管理接口需要应用已初始化：
+
+```text
+GET    /api/v1/shares
+POST   /api/v1/shares
+PATCH  /api/v1/shares/{id}
+DELETE /api/v1/shares/{id}
+POST   /api/v1/shares/{id}/rotate-token
+```
+
+创建分享：
+
+```json
+{
+  "title": "项目资料",
+  "object": { "id": "provider-object-id", "isDir": true },
+  "password": "optional-password",
+  "expiresAt": "2026-12-31T00:00:00Z"
+}
+```
+
+创建和轮换接口只在响应中返回一次应用分享 URL。数据库只保存 Token 哈希和密码哈希，不返回 139 Authorization 或内部凭据。
+
+公开接口不需要管理端页面初始化：
+
+```text
+GET  /api/v1/public/shares/{token}
+POST /api/v1/public/shares/{token}/unlock
+GET  /api/v1/public/shares/{token}/entries?path=&ticket=
+HEAD /api/v1/public/shares/{token}/content?path=&ticket=
+GET  /api/v1/public/shares/{token}/content?path=&ticket=
+```
+
+分享内容实时读取 139 个人网盘。公开路径只能从分享根目录逐级解析，不能提交分享外的云端对象 ID。文件内容由后端校验 139 临时地址后代理返回，并支持 `Range` 和 `HEAD`；客户端不会直接获得上游临时 URL。
+
+分享页面地址为 `/s/{token}`，独立于管理端布局。密码分享先调用 `unlock` 获取短期访问票据，票据不放入分享 URL。
+
 ## 上传任务
 
 ### 创建任务

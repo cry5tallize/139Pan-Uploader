@@ -1,7 +1,9 @@
 package handler
 
 import (
+	"io"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"139Pan-Manager/internal/model"
@@ -95,14 +97,46 @@ func (h *Handler) publicShareEntries(c *gin.Context) {
 }
 
 func (h *Handler) publicShareContent(c *gin.Context) {
-	url, _, err := h.dependencies.Shares.PublicDownload(c.Param("token"), c.Query("ticket"), c.Query("path"))
+	temporaryURL, _, err := h.dependencies.Shares.PublicDownload(c.Param("token"), c.Query("ticket"), c.Query("path"))
 	if err != nil {
 		writeError(c, err)
 		return
 	}
-	// 第一版先返回 139 的短期地址；后续可将 CloudService 扩展为响应流代理。
-	// 不接受客户端提交的 URL，因此不会形成任意目标的 SSRF。
-	c.JSON(http.StatusOK, gin.H{"url": url})
+	parsed, err := url.Parse(temporaryURL)
+	if err != nil || parsed.Scheme != "https" || !strings.HasSuffix(strings.ToLower(parsed.Hostname()), ".139.com") {
+		c.JSON(http.StatusBadGateway, errorResponse("UPSTREAM_ERROR", "139 下载地址无效"))
+		return
+	}
+	request, err := http.NewRequestWithContext(c.Request.Context(), c.Request.Method, parsed.String(), nil)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, errorResponse("UPSTREAM_ERROR", "创建下载请求失败"))
+		return
+	}
+	if value := c.GetHeader("Range"); value != "" {
+		request.Header.Set("Range", value)
+	}
+	client := &http.Client{CheckRedirect: func(next *http.Request, _ []*http.Request) error {
+		host := strings.ToLower(next.URL.Hostname())
+		if next.URL.Scheme != "https" || !strings.HasSuffix(host, ".139.com") {
+			return http.ErrUseLastResponse
+		}
+		return nil
+	}}
+	response, err := client.Do(request)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, errorResponse("UPSTREAM_ERROR", "读取分享内容失败"))
+		return
+	}
+	defer response.Body.Close()
+	for _, header := range []string{"Accept-Ranges", "Content-Range", "Content-Length", "Content-Type", "ETag", "Last-Modified"} {
+		if value := response.Header.Get(header); value != "" {
+			c.Header(header, value)
+		}
+	}
+	c.Status(response.StatusCode)
+	if c.Request.Method != http.MethodHead {
+		_, _ = io.Copy(c.Writer, response.Body)
+	}
 }
 
 func shareToken(c *gin.Context) string { return strings.TrimSpace(c.Param("token")) }

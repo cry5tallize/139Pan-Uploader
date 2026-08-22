@@ -21,6 +21,7 @@ import {
   Monitor as IconMonitor,
   Refresh as IconRefresh,
   UploadFilled as IconUploadFilled,
+  Share as IconShare,
 } from '@element-plus/icons-vue';
 
 import { useBootstrapStore, useCloudStore, useTransfersStore } from '@/stores';
@@ -45,6 +46,7 @@ const navItems = [
   { name: 'cloud', label: '个人网盘', icon: IconCloudy },
   { name: 'transfers', label: '传输任务', icon: IconUpload },
   { name: 'settings', label: '设置', icon: IconSetting },
+  { name: 'shares', label: '分享管理', icon: IconShare },
 ] as const;
 
 const pageTitle = computed(
