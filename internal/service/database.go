@@ -146,6 +146,11 @@ func (d *Database) applyMigration(ctx context.Context, version int) error {
 
 var databaseMigrations = map[int][]string{
 	1: {
+		`CREATE TABLE storage_migrations (
+			name TEXT PRIMARY KEY,
+			applied_at TEXT NOT NULL,
+			source_path TEXT NOT NULL
+		)`,
 		`CREATE TABLE transfers (
 			id TEXT PRIMARY KEY,
 			status TEXT NOT NULL,

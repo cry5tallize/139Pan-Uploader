@@ -21,6 +21,11 @@ type transferCloud interface {
 	Upload(context.Context, string, string, string, yun139.UploadSource, func(int64, int64), func(int64, int64), func(int64)) (yun139.UploadResult, error)
 }
 
+type transferStoreBackend interface {
+	load() ([]model.Transfer, error)
+	save([]model.Transfer) error
+}
+
 type TransferService struct {
 	mu                  sync.Mutex
 	config              *ConfigService
@@ -35,7 +40,7 @@ type TransferService struct {
 	lastTask            string
 	nextQueueOrder      int64
 	wg                  sync.WaitGroup
-	store               *transferStore
+	store               transferStoreBackend
 	persistMu           sync.Mutex
 	lastProgressPersist time.Time
 }
@@ -90,7 +95,17 @@ func NewPersistentTransferService(config *ConfigService, local *LocalService, cl
 	return newTransferService(config, local, cloud, limit, store)
 }
 
-func newTransferService(config *ConfigService, local *LocalService, cloud transferCloud, limit int, store *transferStore) (*TransferService, error) {
+// NewSQLiteTransferService 使用共享 SQLite 数据库持久化上传任务。
+// legacyPath 仅用于首次启动时导入旧版 transfers.json。
+func NewSQLiteTransferService(config *ConfigService, local *LocalService, cloud transferCloud, limit int, database *Database, legacyPath string) (*TransferService, error) {
+	store, err := newSQLiteTransferStore(database, legacyPath)
+	if err != nil {
+		return nil, err
+	}
+	return newTransferService(config, local, cloud, limit, store)
+}
+
+func newTransferService(config *ConfigService, local *LocalService, cloud transferCloud, limit int, store transferStoreBackend) (*TransferService, error) {
 	if limit < model.MinimumUploadLimit || limit > model.MaximumUploadLimit {
 		limit = model.DefaultUploadLimit
 	}

@@ -53,7 +53,14 @@ func main() {
 		uploadLimit = config.Upload.MaxConcurrentFiles
 	}
 	transferPath := filepath.Join(filepath.Dir(configService.Path()), "transfers.json")
-	transferService, err := service.NewPersistentTransferService(configService, localService, cloudService, uploadLimit, transferPath)
+	databasePath := filepath.Join(filepath.Dir(configService.Path()), "app.db")
+	database, err := service.OpenDatabase(databasePath)
+	if err != nil {
+		logger.Error("打开应用数据库失败", "数据库路径", databasePath, "错误", err)
+		os.Exit(1)
+	}
+	defer database.Close()
+	transferService, err := service.NewSQLiteTransferService(configService, localService, cloudService, uploadLimit, database, transferPath)
 	if err != nil {
 		logger.Error("加载上传任务失败", "任务路径", transferPath, "错误", err)
 		os.Exit(1)
