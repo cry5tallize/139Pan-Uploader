@@ -49,6 +49,53 @@ export function toastWarning(message: string): void {
   ElMessage({ type: 'warning', message, duration: 3200 } as MessageParams);
 }
 
+/**
+ * 兼容 HTTP 局域网访问的文本复制。
+ * Clipboard API 只在安全上下文可用，普通 HTTP 地址回退到 textarea 复制。
+ */
+export async function copyText(value: string): Promise<boolean> {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(value);
+      return true;
+    } catch {
+      // 浏览器可能存在 API 但拒绝当前页面权限，继续使用兼容方案。
+    }
+  }
+
+  const textarea = document.createElement('textarea');
+  textarea.value = value;
+  textarea.readOnly = true;
+  textarea.setAttribute('aria-hidden', 'true');
+  textarea.style.position = 'fixed';
+  textarea.style.left = '-9999px';
+  textarea.style.opacity = '0';
+  document.body.appendChild(textarea);
+  textarea.select();
+  textarea.setSelectionRange(0, value.length);
+  let copied = false;
+  try {
+    copied = document.execCommand('copy');
+  } catch {
+    copied = false;
+  } finally {
+    textarea.remove();
+  }
+  return copied;
+}
+
+/** 复制失败时展示完整文本，避免成功操作被误报为失败。 */
+export async function copyOrShow(value: string, title = '分享链接'): Promise<void> {
+  if (await copyText(value)) {
+    toastSuccess('分享链接已复制');
+    return;
+  }
+  await ElMessageBox.alert(value, title, {
+    confirmButtonText: '关闭',
+    showClose: true,
+  });
+}
+
 /** 危险操作二次确认（如永久删除）。返回 true 表示用户确认。 */
 export async function confirmDangerous(
   message: string,

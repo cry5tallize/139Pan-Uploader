@@ -25,6 +25,7 @@ import {
   toastSuccess,
   promptText,
   confirmAction,
+  copyOrShow,
 } from '@/utils/ui';
 import FileTable from '@/components/files/FileTable.vue';
 import FileBreadcrumb from '@/components/files/FileBreadcrumb.vue';
@@ -291,8 +292,8 @@ async function handleCreateShare(row: FileRow) {
       objectName: entry.name,
       objectSize: entry.size,
     });
-    await navigator.clipboard.writeText(`${window.location.origin}${result.url}`);
-    toastSuccess('分享已创建，链接已复制；可在分享管理中设置密码和有效期');
+    await copyOrShow(`${window.location.origin}${result.url}`);
+    toastSuccess('分享已创建；可在分享管理中设置密码和有效期');
     selectedKeys.value = [];
   } catch (error) {
     toastError(error, '创建分享失败');

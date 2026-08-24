@@ -4,7 +4,7 @@ import { ArrowLeft, CopyDocument, Delete, Folder, Link, Share } from '@element-p
 import { useSharesStore } from '@/stores';
 import { createShare } from '@/api/shares';
 import { CLOUD_ROOT_ID, listCloudEntries } from '@/api/cloud';
-import { toastError, toastSuccess, confirmAction } from '@/utils/ui';
+import { copyOrShow, toastError, toastSuccess, confirmAction } from '@/utils/ui';
 import type { ShareRecord } from '@/types';
 import type { CloudEntry } from '@/types';
 import { formatBytes } from '@/utils/format';
@@ -103,8 +103,7 @@ async function submitCreate() {
 }
 
 async function copyURL(url: string) {
-  await navigator.clipboard.writeText(url);
-  toastSuccess('分享链接已复制');
+  await copyOrShow(url);
 }
 
 async function toggle(item: ShareRecord) {
