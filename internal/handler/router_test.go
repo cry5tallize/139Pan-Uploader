@@ -14,7 +14,24 @@ import (
 
 	"139Pan-Manager/internal/model"
 	"139Pan-Manager/internal/service"
+	"github.com/gin-gonic/gin/binding"
 )
+
+func TestCreateShareRequestValidationAcceptsMultiObjectPayload(t *testing.T) {
+	request := model.CreateShareRequest{
+		Title: "资料",
+		Objects: []model.CreateShareObject{{
+			Object: model.CloudRef{ID: "file"}, ObjectName: "file.txt", ObjectSize: 12,
+		}},
+	}
+	if err := binding.Validator.ValidateStruct(request); err != nil {
+		t.Fatalf("multi-object request validation failed: %v", err)
+	}
+	request.Objects[0].Object.ID = ""
+	if err := binding.Validator.ValidateStruct(request); err == nil {
+		t.Fatal("expected nested object ID validation error")
+	}
+}
 
 func TestRouterBootstrapGateAndStrictJSON(t *testing.T) {
 	t.Parallel()

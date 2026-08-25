@@ -283,14 +283,17 @@ async function handleDownload(row: FileRow) {
   }
 }
 
-async function handleCreateShare(row: FileRow) {
-  const entry = row.raw as CloudEntry;
+async function handleCreateShare(rows: FileRow[]) {
+  const entries = rows.map((row) => row.raw as CloudEntry);
+  if (!entries.length) return;
   try {
     const result = await createShare({
-      title: entry.name,
-      object: cloudRef(entry.id, entry.isDir),
-      objectName: entry.name,
-      objectSize: entry.size,
+      title: entries.length === 1 ? entries[0].name : `${entries[0].name} 等 ${entries.length} 项`,
+      objects: entries.map((entry) => ({
+        object: cloudRef(entry.id, entry.isDir),
+        objectName: entry.name,
+        objectSize: entry.size,
+      })),
     });
     await copyOrShow(`${window.location.origin}${result.url}`);
     toastSuccess('分享已创建；可在分享管理中设置密码和有效期');

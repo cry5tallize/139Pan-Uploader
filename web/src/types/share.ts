@@ -13,6 +13,13 @@ export interface ShareRecord {
   lastAccessAt?: string;
   createdAt: string;
   updatedAt: string;
+  objects?: ShareObject[];
+}
+
+export interface ShareObject {
+  name: string;
+  isDir: boolean;
+  size: number;
 }
 
 export interface ShareListResponse {
@@ -31,6 +38,8 @@ export interface PublicShare {
   size: number;
   hasPassword: boolean;
   expiresAt?: string;
+  isCollection: boolean;
+  objectCount: number;
 }
 
 export interface PublicShareEntry {

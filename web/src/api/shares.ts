@@ -13,9 +13,14 @@ export const listShares = () => get<ShareListResponse>('/shares');
 
 export const createShare = (body: {
   title: string;
-  object: CloudRef;
+  object?: CloudRef;
   objectName?: string;
   objectSize?: number;
+  objects?: Array<{
+    object: CloudRef;
+    objectName: string;
+    objectSize: number;
+  }>;
   password?: string;
   expiresAt?: string;
 }) => post<ShareCreateResponse>('/shares', body);

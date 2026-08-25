@@ -84,7 +84,7 @@ const emit = defineEmits<{
   upload: [rows: FileRow[]];
   download: [row: FileRow];
   play: [row: FileRow];
-  share: [row: FileRow];
+  share: [rows: FileRow[]];
 }>();
 
 // ===== 选择 =====
@@ -242,7 +242,7 @@ function menuAction(action: string) {
       emit('play', row);
       break;
     case 'share':
-      emit('share', row);
+      emit('share', [row]);
       break;
   }
 }
@@ -258,6 +258,12 @@ function handleBatchUpload() {
   const rows = props.rows.filter((r) => props.selectedKeys.includes(r.key));
   if (!rows.length) return;
   emit('upload', rows);
+}
+
+function handleBatchShare() {
+  const rows = props.rows.filter((row) => props.selectedKeys.includes(row.key));
+  if (!rows.length) return;
+  emit('share', rows);
 }
 
 const selectedRows = computed(() =>
@@ -359,15 +365,14 @@ onBeforeUnmount(() => {
           <span>上传选中 ({{ selectedRows.length }})</span>
         </el-button>
         <el-button
-          v-if="showShare && rows.length"
+          v-if="showShare && selectedRows.length"
           size="small"
           type="primary"
-          :disabled="selectedRows.length !== 1"
-          :title="selectedRows.length === 1 ? '分享选中的文件或文件夹' : '请选择一个文件或文件夹'"
-          @click="selectedRows.length === 1 && emit('share', selectedRows[0])"
+          title="分享选中的文件或文件夹"
+          @click="handleBatchShare"
         >
           <el-icon><IconShare /></el-icon>
-          <span>分享{{ selectedRows.length === 1 ? '' : '（选择一项）' }}</span>
+          <span>分享选中 ({{ selectedRows.length }})</span>
         </el-button>
       </div>
       <div class="toolbar-right">

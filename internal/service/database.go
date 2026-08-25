@@ -14,7 +14,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const latestDatabaseVersion = 3
+const latestDatabaseVersion = 4
 
 // Database 是应用内唯一的 SQLite 连接入口。
 // SQLite 在本项目中是单进程数据库，因此写连接池固定为一个连接，
@@ -195,6 +195,23 @@ var databaseMigrations = map[int][]string{
 	},
 	3: {
 		`ALTER TABLE shares ADD COLUMN password_ciphertext BLOB`,
+	},
+	4: {
+		`CREATE TABLE share_items (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			share_id TEXT NOT NULL REFERENCES shares(id) ON DELETE CASCADE,
+			position INTEGER NOT NULL,
+			object_id TEXT NOT NULL,
+			object_name TEXT NOT NULL,
+			object_is_dir INTEGER NOT NULL CHECK (object_is_dir IN (0, 1)),
+			object_size INTEGER NOT NULL DEFAULT 0 CHECK (object_size >= 0),
+			UNIQUE (share_id, position),
+			UNIQUE (share_id, object_id),
+			UNIQUE (share_id, object_name)
+		)`,
+		`CREATE INDEX share_items_share_position_idx ON share_items(share_id, position)`,
+		`INSERT INTO share_items (share_id, position, object_id, object_name, object_is_dir, object_size)
+			SELECT id, 0, object_id, object_name, object_is_dir, MAX(object_size, 0) FROM shares`,
 	},
 }
 

@@ -22,7 +22,7 @@ export const useSharesStore = defineStore('shares', () => {
     }
   }
 
-  async function create(body: { title: string; object: CloudRef; password?: string; expiresAt?: string }) {
+  async function create(body: { title: string; object?: CloudRef; objects?: Array<{ object: CloudRef; objectName: string; objectSize: number }>; password?: string; expiresAt?: string }) {
     const result = await createShare(body);
     await load();
     return result;

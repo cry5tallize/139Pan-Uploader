@@ -48,7 +48,7 @@ async function loadEntries(path: string) {
 }
 
 function isSingleFile() {
-  return !!share.value && !share.value.isDir;
+  return !!share.value && !share.value.isCollection && !share.value.isDir;
 }
 
 function open(entry: PublicShareEntry) { if (entry.isDir) void loadEntries(entry.path); else void download(entry); }
@@ -99,7 +99,7 @@ function back() { const parts = currentPath.value.split('/').filter(Boolean); pa
     <section v-if="loading && !share" class="share-panel"><el-skeleton :rows="5" animated /></section>
     <section v-else-if="error && !share" class="share-panel state"><h1>分享不可用</h1><p>{{ error }}</p></section>
     <section v-else class="share-panel">
-      <header class="share-head"><div class="share-icon"><el-icon :size="28"><Folder /></el-icon></div><div class="share-heading"><div class="eyebrow">139PAN SHARE</div><h1>{{ share?.title }}</h1><p>{{ share?.objectName }}</p><div class="share-meta"><el-tag size="small">{{ share?.isDir ? '文件夹' : '文件' }}</el-tag><span v-if="!share?.isDir">{{ formatBytes(share?.size || 0) }}</span><span v-else>{{ entries.length }} 项</span></div></div></header>
+      <header class="share-head"><div class="share-icon"><el-icon :size="28"><Folder /></el-icon></div><div class="share-heading"><div class="eyebrow">139PAN SHARE</div><h1>{{ share?.title }}</h1><p>{{ share?.isCollection ? `共 ${share.objectCount} 个分享对象` : share?.objectName }}</p><div class="share-meta"><el-tag size="small">{{ share?.isCollection ? '多项' : (share?.isDir ? '文件夹' : '文件') }}</el-tag><span v-if="share?.isCollection">{{ share.objectCount }} 项</span><span v-else-if="!share?.isDir">{{ formatBytes(share?.size || 0) }}</span><span v-else>{{ entries.length }} 项</span></div></div></header>
       <div v-if="locked" class="unlock"><el-icon :size="28"><Lock /></el-icon><h2>此分享需要密码</h2><el-input v-model="password" type="password" show-password placeholder="输入访问密码" @keyup.enter="unlock"><template #append><el-button @click="unlock">进入</el-button></template></el-input></div>
       <template v-else>
         <div class="path-bar"><el-button v-if="currentPath" text :icon="ArrowLeft" @click="back">返回上级</el-button><span class="current-path">{{ currentPath || '根目录' }}</span><span class="path-spacer" /><el-button v-if="fileEntries.length" size="small" text @click="toggleAllFiles">{{ allFilesSelected ? '取消全选' : '全选文件' }}</el-button><el-button v-if="selectedPaths.length" size="small" type="primary" :loading="batchLoading" :icon="Download" @click="batchDownload">下载已选 {{ selectedPaths.length }} 项</el-button></div>

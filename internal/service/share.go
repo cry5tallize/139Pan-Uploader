@@ -32,6 +32,8 @@ type shareTicket struct {
 	ExpiresAt time.Time
 }
 
+const maxShareObjects = 500
+
 type ShareService struct {
 	db      *sql.DB
 	cloud   shareCloud
@@ -104,25 +106,19 @@ func LoadShareKey(path string) ([]byte, error) {
 }
 
 func (s *ShareService) Create(request model.CreateShareRequest) (model.ShareView, error) {
-	if strings.TrimSpace(request.Object.ID) == "" {
-		return model.ShareView{}, NewError(CodeInvalid, "分享对象不能为空")
-	}
 	title := strings.TrimSpace(request.Title)
 	if title == "" {
 		return model.ShareView{}, NewError(CodeInvalid, "分享标题不能为空")
+	}
+	objects, err := normalizeShareObjects(request, title)
+	if err != nil {
+		return model.ShareView{}, err
 	}
 	expiresAt, err := parseShareTime(request.ExpiresAt)
 	if err != nil {
 		return model.ShareView{}, err
 	}
-	objectName := strings.TrimSpace(request.ObjectName)
-	if objectName == "" {
-		objectName = title
-	}
-	objectSize := request.ObjectSize
-	if objectSize < 0 {
-		return model.ShareView{}, NewError(CodeInvalid, "分享对象大小无效")
-	}
+	first := objects[0]
 	plainToken, tokenHash, err := randomSecret(32)
 	if err != nil {
 		return model.ShareView{}, err
@@ -140,13 +136,28 @@ func (s *ShareService) Create(request model.CreateShareRequest) (model.ShareView
 	if err != nil {
 		return model.ShareView{}, err
 	}
-	_, err = s.db.Exec(`INSERT INTO shares
+	tx, err := s.db.Begin()
+	if err != nil {
+		return model.ShareView{}, WrapError(CodeUpstream, "保存分享失败", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	_, err = tx.Exec(`INSERT INTO shares
 		(id, token_hash, title, object_id, object_name, object_is_dir, object_size,
 		 password_hash, password_ciphertext, expires_at, enabled, created_at, updated_at, token)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`, id, tokenHash, title, request.Object.ID,
-		objectName, request.Object.IsDir, objectSize, nullableBytes(passwordHash), passwordCiphertext, nullableTime(expiresAt),
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`, id, tokenHash, title, first.ID,
+		first.Name, first.IsDir, first.Size, nullableBytes(passwordHash), passwordCiphertext, nullableTime(expiresAt),
 		now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano), plainToken)
 	if err != nil {
+		return model.ShareView{}, WrapError(CodeUpstream, "保存分享失败", err)
+	}
+	for position, object := range objects {
+		if _, err := tx.Exec(`INSERT INTO share_items
+			(share_id, position, object_id, object_name, object_is_dir, object_size)
+			VALUES (?, ?, ?, ?, ?, ?)`, id, position, object.ID, object.Name, object.IsDir, object.Size); err != nil {
+			return model.ShareView{}, WrapError(CodeUpstream, "保存分享对象失败", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
 		return model.ShareView{}, WrapError(CodeUpstream, "保存分享失败", err)
 	}
 	share, err := s.getByID(id)
@@ -183,6 +194,9 @@ func (s *ShareService) List() ([]model.Share, error) {
 		return nil, err
 	}
 	for index := range result {
+		if err := s.populateObjects(&result[index]); err != nil {
+			return nil, err
+		}
 		if err := s.populatePassword(&result[index]); err != nil {
 			return nil, err
 		}
@@ -346,6 +360,23 @@ func (s *ShareService) ListPublicEntries(token, ticket, requestedPath string) (m
 	if err != nil {
 		return model.PublicShareList{}, err
 	}
+	if len(share.Objects) > 1 {
+		if cleaned == "" {
+			items := make([]model.PublicShareEntry, 0, len(share.Objects))
+			for _, object := range share.Objects {
+				items = append(items, model.PublicShareEntry{ID: object.ID, Name: object.Name, Path: object.Name, Size: object.Size, IsDir: object.IsDir})
+			}
+			return model.PublicShareList{Share: publicShare(share), Items: items}, nil
+		}
+		resolved, resolveErr := s.resolvePath(share, cleaned)
+		if resolveErr != nil {
+			return model.PublicShareList{}, resolveErr
+		}
+		if !resolved.IsDir {
+			return model.PublicShareList{}, NewError(CodeNotFound, "分享目录不存在")
+		}
+		return s.listPublicDirectory(share, cleaned, resolved.ID)
+	}
 	if !share.ObjectIsDir {
 		if cleaned != "" {
 			return model.PublicShareList{}, NewError(CodeNotFound, "分享对象不存在")
@@ -366,6 +397,10 @@ func (s *ShareService) ListPublicEntries(token, ticket, requestedPath string) (m
 		}
 		parentID = resolved.ID
 	}
+	return s.listPublicDirectory(share, cleaned, parentID)
+}
+
+func (s *ShareService) listPublicDirectory(share model.Share, cleaned, parentID string) (model.PublicShareList, error) {
 	items, err := s.cloud.ListAll(context.Background(), parentID)
 	if err != nil {
 		return model.PublicShareList{}, err
@@ -402,11 +437,34 @@ func (s *ShareService) PublicDownload(token, ticket, requestedPath string) (stri
 }
 
 func (s *ShareService) resolvePath(share model.Share, requestedPath string) (model.CloudEntry, error) {
+	if len(share.Objects) > 1 {
+		segments := strings.Split(requestedPath, "/")
+		if requestedPath == "" || len(segments) == 0 {
+			return model.CloudEntry{}, NewError(CodeNotFound, "分享对象不存在")
+		}
+		var current model.CloudEntry
+		found := false
+		for _, object := range share.Objects {
+			if object.Name == segments[0] {
+				current = model.CloudEntry{ID: object.ID, Name: object.Name, Size: object.Size, IsDir: object.IsDir}
+				found = true
+				break
+			}
+		}
+		if !found {
+			return model.CloudEntry{}, NewError(CodeNotFound, "分享对象不存在")
+		}
+		return s.resolveObjectSegments(current, segments[1:])
+	}
 	if requestedPath == "" {
 		return model.CloudEntry{ID: share.ObjectID, Name: share.ObjectName, Size: share.ObjectSize, IsDir: share.ObjectIsDir}, nil
 	}
 	current := model.CloudEntry{ID: share.ObjectID, Name: share.ObjectName, Size: share.ObjectSize, IsDir: share.ObjectIsDir}
-	for _, segment := range strings.Split(requestedPath, "/") {
+	return s.resolveObjectSegments(current, strings.Split(requestedPath, "/"))
+}
+
+func (s *ShareService) resolveObjectSegments(current model.CloudEntry, segments []string) (model.CloudEntry, error) {
+	for _, segment := range segments {
 		if !current.IsDir {
 			return model.CloudEntry{}, NewError(CodeNotFound, "分享对象不存在")
 		}
@@ -429,13 +487,21 @@ func (s *ShareService) resolvePath(share model.Share, requestedPath string) (mod
 }
 
 func publicShare(share model.Share) model.PublicShare {
-	return model.PublicShare{Title: share.Title, ObjectName: share.ObjectName, IsDir: share.ObjectIsDir, Size: share.ObjectSize, HasPassword: share.HasPassword, ExpiresAt: share.ExpiresAt}
+	return model.PublicShare{Title: share.Title, ObjectName: share.ObjectName, IsDir: share.ObjectIsDir, Size: share.ObjectSize, HasPassword: share.HasPassword, ExpiresAt: share.ExpiresAt, IsCollection: len(share.Objects) > 1, ObjectCount: len(share.Objects)}
 }
 
 func sharePath(value string) (string, error) {
 	value = strings.Trim(value, "/")
 	if value == "" {
 		return "", nil
+	}
+	if strings.Contains(value, `\`) {
+		return "", NewError(CodeInvalid, "分享路径无效")
+	}
+	for _, segment := range strings.Split(value, "/") {
+		if segment == "" || segment == "." || segment == ".." {
+			return "", NewError(CodeInvalid, "分享路径无效")
+		}
 	}
 	cleaned := path.Clean("/" + value)
 	if cleaned == "/" || strings.HasPrefix(cleaned, "/../") || cleaned == "/.." {
@@ -462,6 +528,9 @@ func (s *ShareService) getByID(id string) (model.Share, error) {
 	if err := s.populatePassword(&share); err != nil {
 		return model.Share{}, err
 	}
+	if err := s.populateObjects(&share); err != nil {
+		return model.Share{}, err
+	}
 	return share, nil
 }
 
@@ -473,7 +542,72 @@ func (s *ShareService) getByToken(hash []byte) (model.Share, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.Share{}, NewError(CodeNotFound, "分享不存在")
 	}
-	return share, err
+	if err != nil {
+		return model.Share{}, err
+	}
+	if err := s.populateObjects(&share); err != nil {
+		return model.Share{}, err
+	}
+	return share, nil
+}
+
+func (s *ShareService) populateObjects(share *model.Share) error {
+	rows, err := s.db.Query(`SELECT object_id, object_name, object_is_dir, object_size
+		FROM share_items WHERE share_id = ? ORDER BY position`, share.ID)
+	if err != nil {
+		return WrapError(CodeUpstream, "读取分享对象失败", err)
+	}
+	defer rows.Close()
+	share.Objects = make([]model.ShareObject, 0)
+	for rows.Next() {
+		var object model.ShareObject
+		if err := rows.Scan(&object.ID, &object.Name, &object.IsDir, &object.Size); err != nil {
+			return WrapError(CodeUpstream, "读取分享对象失败", err)
+		}
+		share.Objects = append(share.Objects, object)
+	}
+	return rows.Err()
+}
+
+func normalizeShareObjects(request model.CreateShareRequest, title string) ([]model.ShareObject, error) {
+	inputs := request.Objects
+	if len(inputs) == 0 && request.Object != nil && strings.TrimSpace(request.Object.ID) != "" {
+		inputs = []model.CreateShareObject{{Object: *request.Object, ObjectName: request.ObjectName, ObjectSize: request.ObjectSize}}
+	}
+	if len(inputs) == 0 {
+		return nil, NewError(CodeInvalid, "分享对象不能为空")
+	}
+	if len(inputs) > maxShareObjects {
+		return nil, NewError(CodeInvalid, "单个分享最多包含 500 个对象")
+	}
+	objects := make([]model.ShareObject, 0, len(inputs))
+	ids := make(map[string]struct{}, len(inputs))
+	names := make(map[string]struct{}, len(inputs))
+	for _, input := range inputs {
+		id := strings.TrimSpace(input.Object.ID)
+		if id == "" {
+			return nil, NewError(CodeInvalid, "分享对象不能为空")
+		}
+		name := strings.TrimSpace(input.ObjectName)
+		if name == "" && len(inputs) == 1 {
+			name = title
+		}
+		if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\\`) {
+			return nil, NewError(CodeInvalid, "分享对象名称无效")
+		}
+		if input.ObjectSize < 0 {
+			return nil, NewError(CodeInvalid, "分享对象大小无效")
+		}
+		if _, exists := ids[id]; exists {
+			return nil, NewError(CodeInvalid, "分享对象不能重复")
+		}
+		if _, exists := names[name]; exists {
+			return nil, NewError(CodeInvalid, "分享对象名称不能重复")
+		}
+		ids[id], names[name] = struct{}{}, struct{}{}
+		objects = append(objects, model.ShareObject{ID: id, Name: name, IsDir: input.Object.IsDir, Size: input.ObjectSize})
+	}
+	return objects, nil
 }
 
 func (s *ShareService) populatePassword(share *model.Share) error {

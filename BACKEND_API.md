@@ -453,6 +453,30 @@ POST   /api/v1/shares/{id}/rotate-token
 }
 ```
 
+创建一个包含多个文件或文件夹的分享时使用 `objects`；每个对象保留创建时的名称和大小：
+
+```json
+{
+  "title": "项目资料",
+  "objects": [
+    {
+      "object": { "id": "file-id", "isDir": false },
+      "objectName": "说明.txt",
+      "objectSize": 1024
+    },
+    {
+      "object": { "id": "folder-id", "isDir": true },
+      "objectName": "设计稿",
+      "objectSize": 0
+    }
+  ],
+  "password": "optional-password",
+  "expiresAt": "2026-12-31T00:00:00Z"
+}
+```
+
+`object` 单对象格式继续兼容。多对象分享的公开根目录展示全部已选对象；文件路径使用对象名称，文件夹内路径使用 `对象名称/子路径`。同一分享最多包含 500 个对象，且不允许重复对象或同名对象。
+
 创建和轮换接口只在响应中返回一次应用分享 URL。数据库只保存 Token 哈希和密码哈希，不返回 139 Authorization 或内部凭据。
 
 公开接口不需要管理端页面初始化：
